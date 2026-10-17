@@ -19,7 +19,7 @@
 | `game` | ブラウザゲーム、ノベルゲーム（静的アセットのみ） |
 | `dynamic` | D1 / KV / Workers AI を使う PoC。`expires` 必須 |
 
-`visibility` は `public` か `limited`（Cloudflare Access で限定公開）。
+`visibility` は `public` か `limited`。限定公開は Cloudflare Access（Zero Trust）だけを使う（[DESIGN.md §2.2](docs/DESIGN.md)）。
 
 ### デプロイ前の検査
 
@@ -31,10 +31,10 @@ node bin/cfh.mjs preflight path/to/project
 - 静的アセットを Workers Free の上限（20,000 ファイル、1 ファイル 25 MiB）と比べる
 - 使用期限切れ、限定公開でのプレビュー URL・`workers.dev` の漏れを止める
 
-プロジェクトの `deploy` スクリプトの先頭に足して使う。
+プロジェクトの `deploy` スクリプトの先頭に足して使う。ハーネスの場所は環境変数 `CF_DEPLOY_HARNESS_ROOT` で渡す（相対パスを書かない）。
 
 ```json
-"deploy": "node ../../path/to/cf-deploy-harness/bin/cfh.mjs preflight . && wrangler deploy"
+"deploy": "node \"$CF_DEPLOY_HARNESS_ROOT/bin/cfh.mjs\" preflight . && wrangler deploy"
 ```
 
 ### 限定公開の検証
