@@ -1,0 +1,8 @@
+{
+  "name": "my-novel-game",
+  "profile": "game",
+  "visibility": "limited",
+  "access": {
+    "hostnames": ["my-novel-game.example.com"]
+  }
+}

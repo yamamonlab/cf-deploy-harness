@@ -1,0 +1,15 @@
+// 限定公開するゲームの wrangler 設定の雛形。cf-publish.json の name と揃える。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "my-novel-game",
+  "compatibility_date": "2026-09-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  // バージョンごとのプレビュー URL は Access の保護から漏れるので止める
+  "preview_urls": false,
+  // *.workers.dev を使わず、Access を掛けたカスタムドメインだけで配信する
+  "workers_dev": false,
+  "routes": [{ "pattern": "my-novel-game.example.com", "custom_domain": true }]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "cf-deploy-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "個人開発の公開物を Cloudflare の無料枠から出さずにデプロイするためのハーネス",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "bin": {
+    "cfh": "bin/cfh.mjs"
+  },
+  "scripts": {
+    "test": "node --test --experimental-test-coverage --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-lines=80 --test-coverage-include='src/**/*.mjs' tests/*.test.mjs",
+    "preflight": "node bin/cfh.mjs preflight",
+    "verify-access": "node bin/cfh.mjs verify-access"
+  }
+}

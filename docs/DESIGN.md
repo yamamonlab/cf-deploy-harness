@@ -1,0 +1,234 @@
+# cf-deploy-harness 設計書 (v0.1 draft)
+
+作成日: 2026-10-17。Cloudflare の仕様と料金は変わるので、§7 の「未確認」を潰すたびに日付を付けて直す。
+
+## 1. 目的
+
+個人開発で作ったもの（Web サイト、PoC アプリ、ブラウザゲーム、ノベルゲーム、今後増える公開物）を、
+**Cloudflare の無料枠から出ない形で、公開・限定公開する**ための共通ハーネス。
+
+デプロイそのものは `wrangler deploy` 1 回で済む。このハーネスが担うのは次の 2 点だけで、速さは目的にしない。
+
+1. **費用の入口を構造で塞ぐ。** 有料の契約や、上限なしで課金される機能を、デプロイ前に機械的に止める（fail-closed）
+2. **限定公開が本当に閉じていることを確かめる。** Access の設定漏れで、限定のつもりのものを公開してしまう事故を止める
+
+前提にした事故事例と「止まる無料」の考え方は、Biz-Terrace.ai サイトの `docs/cost-safety.md` を正本として参照する（ここに再掲しない）。
+
+## 2. アカウント方針
+
+### 2.1 前提: カードを登録したアカウントを使う
+
+Zero Trust（Access）の無料プランは、申し込みに支払い方法の登録が必要。限定公開に Access を使う以上、
+**カードを登録したアカウントで運用する**ことを前提にする。
+
+カードがあっても、次の状態なら請求は来ない。
+
+- 契約が Workers Free と Zero Trust の無料プラン（Billing 画面の表記は Teams Free）だけ（Workers Paid、R2 などを足していない）
+- Workers Free は 1 日の上限（リクエスト 10 万回など）を超えるとエラーで止まり、0:00 UTC に戻る
+- Access の無料枠は 50 人。超えると認証が止まる（請求には切り替わらない、と Biz-Terrace 側で確認済み）
+
+つまり「カードを外す」ではなく、**「有料の契約を足す操作を通さない」**ことで止まる無料を保つ。
+その役割を §4 の preflight が持つ。
+
+### 2.2 カードを登録せずに限定公開する方法（比較）
+
+| 方法 | 費用の構造 | 強さ | 使いどころ |
+|---|---|---|---|
+| **Cloudflare Access（採用）** | Zero Trust Free。50 人まで無料。要カード | 強い。メール OTP 等。アプリのコードに手を入れない | 標準。ノベルゲームの先行公開、運営向けツールなど |
+| Worker で Basic 認証 | Workers Free の範囲。1 日の上限を超えるとエラーで止まる | 中。共有パスワード 1 つ。漏れたら全員分を変える | Access の 50 人を超える時、別アカウントで動かす時 |
+| 推測できない URL + `noindex` | 0 円 | 弱い。URL が漏れたら終わり | 一時的な確認用だけ。限定公開とは呼ばない |
+| Worker で署名付きリンク（HMAC） | Workers Free の範囲 | 中〜強。人ごとに期限付きリンクを配れる | 将来の選択肢。自作の認証コードは事故の元なので、必要になるまで作らない |
+
+結論: **カードなしで Access と同等の強さを出す、無料で手軽な方法はない。**
+Basic 認証は代替になるが、静的アセットにも Worker を通す必要がある（`run_worker_first`）。
+その場合、全リクエストが Workers の 1 日 10 万回の上限を消費する。限定公開の規模なら十分収まる。
+上限を超えた時の応答（429 か、エラー 1027 か）は未確認（§7）。どちらでも止まる側であることは変わらない。
+
+### 2.3 権限と通知（運用で守ること）
+
+- 請求と契約を変えられる権限（Super Administrator、Billing）を持つのは自分だけにする
+- Cloudflare → Notifications で請求の通知を設定する（止める仕組みではなく、気づくため）
+- 半年に 1 回、Billing → Subscriptions が Workers Free と Teams Free（Zero Trust の無料プラン）だけであることを目視で確かめ、`docs/ledger.md`（v0.2 で作成）に日付を書く
+
+## 3. 公開物の分類（プロファイル）
+
+公開物は、**配信の形（profile）**と**公開範囲（visibility）**の 2 軸で分類する。各プロジェクトのルートに置く
+`cf-publish.json` で宣言する。
+
+### 3.1 profile
+
+| profile | 例 | Worker のコード | 使ってよいバインディング | 主な検査 |
+|---|---|---|---|---|
+| `static` | LP、ドキュメント、ハンズオン資料、ポートフォリオ | なし（静的アセットのみ） | なし | アセット上限、`_worker.js` の混入 |
+| `game` | ブラウザゲーム、ノベルゲーム | なし（静的アセットのみ） | なし | アセット上限（画像・音声が多い）、PWA / CSP のヘッダー |
+| `dynamic` | D1 や AI を使う PoC アプリ | あり（`main`） | D1、KV、Workers AI、環境変数、シークレット | 期限（`expires`）必須、禁止バインディング |
+
+- 配信は **Workers の Static Assets** に揃える（Cloudflare の推奨が Pages から移っているため。novel-harness の `DEPLOY_CLOUDFLARE.md` と同じ判断）。既存の Biz-Terrace サイト（Pages）は動かさない
+- 静的アセットへのリクエストは、Workers の無料プランでも**無料・無制限**（Worker のコードを通らない限り）
+- `game` と `static` は検査内容がほぼ同じだが、アセットの上限に当たりやすいのは `game` なので分けておく。ヘッダー検査（v0.2）で差が出る
+
+### 3.2 visibility
+
+| visibility | 意味 | 追加の検査 |
+|---|---|---|
+| `public` | 誰でも見られる | なし |
+| `limited` | Access で許可した人だけ | `access.hostnames` 必須。プレビュー URL の無効化。デプロイ後に `verify-access` で閉じていることを確認 |
+
+### 3.3 禁止（どの profile でも、既定で止める）
+
+| 機能 | 理由 |
+|---|---|
+| R2 | 無料枠を超えると止まらず従量課金（2026-10-17 に料金ページで確認）。有効化の手順は §7 で未確認 |
+| Queues、Durable Objects、Workflows、Hyperdrive、Vectorize、Browser Rendering ほか | 一部は無料プランでも使えるようになった可能性がある（§7）。ただし Queues と Durable Objects には暴走の事例があり、v0.1 では止める。必要になったら、上限超過時に止まることを確かめてから許可リストに足す |
+| Workers for Platforms（dispatch namespace） | 有料の契約 |
+| `usage_model`、`limits`、`placement` などのプラン依存設定 | 有料プランの機能 |
+| `static` / `game` での `main`（Worker のコード） | 静的配信の範囲から出る。出たいなら `dynamic` に変える |
+| Cron Triggers | 呼び出し回数の見積もりが要る。v0.1 では止め、必要になったら判断する |
+
+判定は**許可リスト方式**にする。wrangler 設定のトップレベルキーのうち、profile ごとに許可したもの以外はすべて止める。
+新しい機能が wrangler に増えても、許可するまでは通らない。
+
+### 3.4 ノベルゲームの素材を R2 に置かない
+
+novel-harness の配信設計（`DEPLOY_CLOUDFLARE.md` §1）は、重い素材を R2 に置く案になっている。
+R2 は無料枠（10 GB、Class A 100 万回、Class B 1,000 万回）を超えると請求され、止まらない。この方針では使わない。
+
+代わりに、素材も Worker の Static Assets に同梱する。Workers Free の上限は次のとおり。
+
+- 1 バージョンあたり 20,000 ファイル
+- 1 ファイルあたり 25 MiB
+
+フルボイスのノベルゲームでもこの範囲に収まる見込み。ボイスは Opus / OGG で圧縮し、画像はアトラス化してファイル数を抑える。
+上限の 80% を超えたら preflight が警告を出す。上限を超えたら止める。超えるほどの作品になったら、その時点で R2 か別アカウントを判断する。
+
+## 4. 構成
+
+```
+cf-deploy-harness/
+├── bin/cfh.mjs              … CLI の入口（依存ゼロ、Node 標準のみ）
+├── src/
+│   ├── manifest.mjs         … cf-publish.json の検証
+│   ├── wrangler-config.mjs  … wrangler.jsonc / json の読み込み（toml は未対応として止める）
+│   ├── policy.mjs           … profile ごとの許可リストと禁止事項
+│   ├── assets.mjs           … アセット上限の検査
+│   ├── preflight.mjs        … 上記をまとめて判定
+│   └── access.mjs           … 限定公開が閉じているかの検証
+├── templates/               … 各 profile の cf-publish.json の雛形
+├── tests/                   … node:test
+└── docs/DESIGN.md           … 本書
+```
+
+依存パッケージを入れない。デプロイ前の必須ガードは `node_modules` なしで動く必要があるため。
+
+### 4.1 `cf-publish.json`
+
+```json
+{
+  "name": "yoake-no-shuhasu",
+  "profile": "game",
+  "visibility": "limited",
+  "expires": "2026-12-31",
+  "access": {
+    "hostnames": ["yoake-no-shuhasu.example.workers.dev"]
+  }
+}
+```
+
+| キー | 必須 | 内容 |
+|---|---|---|
+| `name` | ○ | wrangler 設定の `name` と一致させる |
+| `profile` | ○ | `static` / `game` / `dynamic` |
+| `visibility` | ○ | `public` / `limited` |
+| `expires` | `dynamic` は必須 | `YYYY-MM-DD`。過ぎたら preflight が止める（R5「実験は期限を決めて消す」の機械化） |
+| `access.hostnames` | `limited` は必須 | Access で保護しているホスト名。`verify-access` が使う |
+| `access.probePaths` | 任意 | 検証するパス。既定は `/`、`/index.html`、存在しないパス 1 つ |
+
+### 4.2 `cfh preflight`
+
+デプロイの直前に実行する。1 つでも ERROR があれば終了コード 1。
+
+1. `cf-publish.json` を検証する（未知のキーも ERROR）
+2. wrangler 設定を読み、`name` の一致を確かめる
+3. トップレベルキーを profile の許可リストと照合する（§3.3）
+4. `limited` のとき:
+   - `preview_urls` が `false` であること（バージョンごとのプレビュー URL は別ホスト名になり、Access の保護から漏れるため）
+   - `workers_dev` が `false` でないなら、`<name>.<サブドメイン>.workers.dev` が `access.hostnames` に入っていること
+   - `routes` の全ホスト名が `access.hostnames` に入っていること。ワイルドカード（`*.example.com/*`）とパス付き（`example.com/game/*`）のルートは止める。verify-access が宣言されたホストの決まったパスしか調べないため、宣言漏れやパス単位の保護は検証できない
+5. アセットのディレクトリを走査し、ファイル数とサイズを上限と比べる。`_worker.js`（ファイル・ディレクトリとも）とシンボリックリンクの混入を止める。`assets.directory` は実体のパスでもプロジェクト内であることを確かめる
+6. `expires` が過ぎている、または今日から 90 日より先なら止める（遠い期限は実質無期限になるため。続けるなら期限が来た時に延長する）
+7. `.wrangler/deploy/config.json` があれば止める。wrangler はこれがあると生成済みの設定（Vite プラグインの出力など）でデプロイするため、検査した設定と食い違う
+
+### 4.3 `cfh verify-access`
+
+デプロイの**前と後**に実行する。各ホスト名・各パスに、Cookie なしでリクエストを送る。
+
+- 合格: リダイレクト（301 / 302 / 303 / 307 / 308）で、`Location` が `*.cloudflareaccess.com` を指す
+- 不合格: `200` など、中身が返ってくる。それ以外の応答も、Access の保護と確認できないので不合格にする
+
+本文は読まない（限定公開の中身をログに出さないため）。Access が非ブラウザのリクエストに 302 を返すかは未確認（§7）。
+401 / 403 が返る場合は誤って不合格になるが、すり抜けにはならない。
+
+## 5. デプロイの流れ（想定）
+
+### 5.1 初回（新しいホスト名）
+
+カスタムドメインの DNS は `wrangler deploy` が作り、workers.dev の Access も Worker ができてから設定する。
+そのため、初回はデプロイ前に verify-access を実行しても必ず不合格になる。代わりに次の順にする。
+
+```
+cfh preflight                     # 費用と設定の検査
+  ↓
+Access アプリを先に作る            # カスタムドメインはホスト名を指定して、DNS がなくても先に作れる
+  ↓
+wrangler deploy                   # v0.1 ではハーネスが代行しない
+  ↓
+cfh verify-access（直後）          # 不合格なら、その場で Worker を止めるか削除する
+```
+
+workers.dev で限定公開する場合は、Worker ができてから Access を有効にするまでの間、中身が見える。
+初回は `workers_dev: false` でデプロイし、Access を有効にしてから `true` に戻すほうが安全。
+
+### 5.2 2 回目以降
+
+```
+cfh preflight → cfh verify-access → wrangler deploy → cfh verify-access
+```
+
+デプロイ前の verify-access は、Access の設定が外れていないことを確かめるため。
+
+### 5.3 検査の前提（運用で守ること）
+
+preflight が検査するのは、プロジェクトの `wrangler.jsonc` / `wrangler.json` だけ。次の使い方は検査をすり抜けるので、しない。
+
+- `wrangler deploy --config <別のファイル>` / `--env <名前>` / `--assets` / `--route` での上書き
+  （`--env` は Worker 名が `<name>-<env>` に変わり、その workers.dev が Access の対象から外れる）
+- ダッシュボードからのバインディングやルートの追加
+
+v0.2 の `cfh deploy` で wrangler の呼び出しをハーネスに寄せ、これらの引数を渡せないようにする。
+
+## 6. ロードマップ
+
+| 版 | 内容 |
+|---|---|
+| v0.1 | 本書、`preflight`、`verify-access`、テンプレート |
+| v0.2 | `cfh deploy`（preflight → verify-access → wrangler → verify-access を 1 コマンドに）。ヘッダー検査（CSP、`_headers` のキャッシュ設定）。`docs/ledger.md` |
+| v0.3 | 台帳と実リソースの突き合わせ（wrangler の一覧と `cf-publish.json` を比べ、台帳にないもの・期限切れを報告） |
+| v0.4 | 使用量の見張り（読み取り専用トークンで GraphQL Analytics を読み、前日比の急増を通知） |
+| 将来 | `dynamic` のコード検査（アラームの再予約、キューへの自己投入）。Void などのフレームワークは、`dynamic` の検査を通る使い方に限って許可する |
+
+## 7. 未確認事項
+
+| 項目 | 確かめ方 |
+|---|---|
+| Access で `*.workers.dev` とプレビュー URL を保護する方法（Worker の設定画面に Access を有効にする切り替えがあるはず） | 実際に 1 件設定し、`verify-access` で確かめる |
+| Access が Cookie なし・非ブラウザの GET に 302 を返すか | 保護したホストに `verify-access` を実行する |
+| Queues、Durable Objects などが無料プランで使えるか、上限超過時に止まるか | 公式の料金ページで確認し、許可するなら §3.3 と `src/policy.mjs` を直す |
+| Workers Free の 1 日上限を超えた時の応答（429 かエラー 1027 か） | 公式ドキュメントで確認 |
+| wrangler の挙動: JSONC の改行の扱い、`.wrangler/deploy/config.json` の優先、アセット内のシンボリックリンクを辿るか、`workers_dev` / `preview_urls` の既定値 | wrangler のソースか、実際のデプロイで確認。v0.1 はいずれも止める側（fail-closed）に倒している |
+| Access が掛かった Worker で、`preview_urls: false` がプレビュー URL を確実に止めるか | デプロイ後にプレビュー URL へリクエストする |
+| R2 の有効化に別途の契約操作が要るか（誤って有効化される経路があるか） | Cloudflare の Billing 画面で確認 |
+| Workers AI と D1 の無料枠と、超えた時に止まるか請求されるか | 公式の料金ページで確認し、`dynamic` の許可リストに反映 |
+| 公開中のノベルゲームの配信先（Pages か Workers か、どのアカウントか） | 本人に確認し、v0.3 の台帳に載せる |
+
+Workers Free の上限（1 日 10 万リクエスト、20,000 ファイル、25 MiB）と、静的アセットへのリクエストが無料・無制限であることは、
+2026-10-17 に Cloudflare の公式ドキュメント（Workers の Limits、Static Assets の Billing）で確認した。
