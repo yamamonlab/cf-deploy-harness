@@ -30,7 +30,12 @@ node bin/cfh.mjs preflight path/to/project
 
 - wrangler 設定を profile ごとの許可リストと照合する（R2、Queues、Durable Objects などは止める）
 - 静的アセットを Workers Free の上限（20,000 ファイル、1 ファイル 25 MiB）と比べる
+- ビルド出力の `_headers` を検査する。`game` は `/*` の強制 CSP、限定公開の静的アセットは `/*` の `Cache-Control: no-store` が必須（[詳細](docs/DESIGN.md#45-静的アセットのヘッダー検査v02)）
 - 使用期限切れ、限定公開でのプレビュー URL・`workers.dev` の漏れを止める
+
+限定公開ゲームには [ヘッダーの雛形](templates/game-limited._headers) を使える。ビルド後に
+`assets.directory/_headers` となる場所（例: `public/_headers`）に置き、CSP はゲームに合わせて調整する。
+Worker が生成する応答には適用されない。
 
 プロジェクトの `deploy` スクリプトから使う。ハーネスの場所は環境変数 `CF_DEPLOY_HARNESS_ROOT` で渡す（相対パスを書かない）。
 

@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { checkAssetLimits, scanAssets } from './assets.mjs';
+import { checkHeaders } from './headers.mjs';
 import { validateManifest } from './manifest.mjs';
 import { checkWranglerConfig } from './policy.mjs';
 import { loadWranglerConfig } from './wrangler-config.mjs';
@@ -38,7 +39,7 @@ export function runPreflight(projectDir, { manifestPath, today }) {
 
   const assetDir = wrangler.config.assets?.directory;
   if (typeof assetDir === 'string' && assetDir.length > 0) {
-    const assets = checkAssetDirectory(projectDir, assetDir);
+    const assets = checkAssetDirectory(projectDir, assetDir, manifest);
     errors.push(...assets.errors);
     warnings.push(...assets.warnings);
     info.push(...assets.info);
@@ -63,7 +64,7 @@ function loadManifest(path, today) {
   return validateManifest(raw, { today });
 }
 
-function checkAssetDirectory(projectDir, assetDir) {
+function checkAssetDirectory(projectDir, assetDir, manifest) {
   const root = resolve(projectDir);
   const dir = resolve(root, assetDir);
   const rel = relative(root, dir);
@@ -84,6 +85,11 @@ function checkAssetDirectory(projectDir, assetDir) {
   }
   const scan = scanAssets(dir);
   const limits = checkAssetLimits(scan);
+  if (limits.errors.length === 0) {
+    const headers = checkHeaders(dir, manifest);
+    limits.errors.push(...headers.errors);
+    limits.warnings.push(...headers.warnings);
+  }
   const mib = (scan.totalBytes / 1024 / 1024).toFixed(1);
   return { ...limits, info: [`assets: ${scan.fileCount} ファイル / 合計 ${mib} MiB`] };
 }

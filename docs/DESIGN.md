@@ -76,7 +76,7 @@ Access の 50 人を超えそうになったら、その時点で Zero Trust の
 | profile | 例 | Worker のコード | 使ってよいバインディング | 主な検査 |
 |---|---|---|---|---|
 | `static` | LP、ドキュメント、ハンズオン資料、ポートフォリオ | なし（静的アセットのみ） | なし | アセット上限、`_worker.js` の混入 |
-| `game` | ブラウザゲーム、ノベルゲーム | なし（静的アセットのみ） | なし | アセット上限（画像・音声が多い）、PWA / CSP のヘッダー |
+| `game` | ブラウザゲーム、ノベルゲーム | なし（静的アセットのみ） | なし | アセット上限（画像・音声が多い）、CSP ヘッダー必須 |
 | `dynamic` | D1 や AI を使う PoC アプリ | あり（`main`） | D1、KV、Workers AI、環境変数、シークレット | 期限（`expires`）必須、禁止バインディング |
 
 - 配信は **Workers の Static Assets** に揃える（Cloudflare の推奨が Pages から移っているため。novel-harness の `DEPLOY_CLOUDFLARE.md` と同じ判断）。既存の Biz-Terrace サイト（Pages）は動かさない
@@ -88,7 +88,7 @@ Access の 50 人を超えそうになったら、その時点で Zero Trust の
 | visibility | 意味 | 追加の検査 |
 |---|---|---|
 | `public` | 誰でも見られる | なし |
-| `limited` | Access で許可した人だけ | `access.hostnames` 必須。プレビュー URL の無効化。デプロイ後に `verify-access` で閉じていることを確認 |
+| `limited` | Access で許可した人だけ | `access.hostnames` 必須。プレビュー URL の無効化。静的アセットは `Cache-Control: no-store`。デプロイ後に `verify-access` で閉じていることを確認 |
 
 ### 3.3 禁止（どの profile でも、既定で止める）
 
@@ -127,6 +127,7 @@ cf-deploy-harness/
 │   ├── wrangler-config.mjs  … wrangler.jsonc / json の読み込み（toml は未対応として止める）
 │   ├── policy.mjs           … profile ごとの許可リストと禁止事項
 │   ├── assets.mjs           … アセット上限の検査
+│   ├── headers.mjs          … 静的アセットの CSP とキャッシュ設定の検査
 │   ├── preflight.mjs        … 上記をまとめて判定
 │   └── access.mjs           … 限定公開が閉じているかの検証
 ├── templates/               … 各 profile の cf-publish.json の雛形
@@ -173,6 +174,7 @@ cf-deploy-harness/
 5. アセットのディレクトリを走査し、ファイル数とサイズを上限と比べる。`_worker.js`（ファイル・ディレクトリとも）とシンボリックリンクの混入を止める。`assets.directory` は実体のパスでもプロジェクト内であることを確かめる
 6. `expires` が過ぎている、または今日から 90 日より先なら止める（遠い期限は実質無期限になるため。続けるなら期限が来た時に延長する）
 7. `.wrangler/deploy/config.json` があれば止める。wrangler はこれがあると生成済みの設定（Vite プラグインの出力など）でデプロイするため、検査した設定と食い違う
+8. ビルド出力の `assets.directory/_headers` を検査する（§4.5）
 
 ### 4.3 `cfh verify-access`
 
@@ -193,6 +195,37 @@ preflight が不合格なら停止する。limited は前後に verify-access �
 wrangler はプロジェクトの `node_modules/.bin/wrangler` を優先し、なければ PATH から実行する。
 `deploy --config <検査済み設定の絶対パス>` をプロジェクトのディレクトリで、shell なし・標準入出力継承で実行する。
 作成・削除などのサブコマンドは実行しない。
+
+### 4.5 静的アセットのヘッダー検査（v0.2）
+
+Cloudflare の [Workers Static Assets: Headers](https://developers.cloudflare.com/workers/static-assets/headers/)
+（2026-11-21 確認）に従い、ビルド済みの `assets.directory` 直下にある `_headers` だけを読む。
+パスまたはポートなしの HTTPS URL の下に、インデントしてヘッダーを書く。非コメント行は 2,000 文字、
+ルールは 100 件まで。読めないファイルや判定できない構文はエラーにする。URL パターンの重複や、
+CSP / Cache-Control 値にマッチした URL の一部を代入する構文はハーネスでは許可しない。
+
+- **CSP**: `game` は全ホストの `/*` で強制の `Content-Security-Policy` が必須。Report-Only は代わりにならない。
+  他の profile も、強制 CSP を書いたときは同じ検査をする。CSP の削除は不可。
+  Cloudflare の [アプリ保護例](https://developers.cloudflare.com/workers/static-assets/headers/#harden-security-for-an-application)
+  と [CSP の仕様](https://www.w3.org/TR/CSP3/#directives)（2026-11-21 確認）を踏まえたハーネスの方針として、
+  `default-src` または `script-src` を必須にし、これらと `script-src-elem` / `script-src-attr` のソースは
+  `'self'`、`'none'`、SHA ハッシュ、ワイルドカードのない HTTPS ソースに限る。
+  CSP 全体やゲームの動作は検証しない。
+- **公開のキャッシュ**: 未指定なら Cloudflare の既定（通常は `public, max-age=0, must-revalidate`）。
+  指定する場合は [Origin Cache Control](https://developers.cloudflare.com/cache/concepts/cache-control/)
+  （2026-11-21 確認）で説明されるディレクティブの一部を許可し、非整数の TTL、重複、矛盾する指定を止める。
+  Cloudflare は重なるルールの値を結合するため、固定パス部分で重ならないと判断できないときは止める。
+  意図的な上書きは、後のルール内で `! Cache-Control`、次に `Cache-Control` を指定する。
+  `immutable` には正の `max-age` が必要。Cloudflare の例と同じく、更新時に URL が変わるアセットだけに使う。
+  公開範囲を問わず、[Cache-Control より優先されうる CDN 用ヘッダー](https://developers.cloudflare.com/cache/concepts/cdn-cache-control/#header-precedence)
+  （2026-11-21 確認）は未対応として止める。
+- **限定公開のキャッシュ**: Cloudflare の既定と違い、ブラウザーや共有キャッシュに保存させないため、
+  静的アセットがあれば `/*` に `Cache-Control: no-store`（`private` の併記可）が必須。
+  異なる値への上書きや削除は不可。公開プロジェクトのうち `game` 以外は `_headers` がなくてもよい。
+
+この検査は静的アセットの設定に限る。Cloudflare の仕様上、Worker コードが生成する応答に
+`_headers` は適用されない。Worker の応答やダッシュボードの Cache Rules は別途確認し、
+限定公開では引き続き `verify-access` を実行する。
 
 ## 5. デプロイの流れ
 
@@ -237,7 +270,7 @@ v0.2 の `cfh deploy` は検査済みファイルを `--config` に固定し、`
 | 版 | 内容 |
 |---|---|
 | v0.1 | 本書、`preflight`、`verify-access`、テンプレート |
-| v0.2 | 実装済み: `cfh deploy`（preflight → verify-access → wrangler → verify-access を 1 コマンドに）。別途: ヘッダー検査（CSP、`_headers` のキャッシュ設定）。`docs/ledger.md` |
+| v0.2 | `cfh deploy`（§4.4）。ヘッダー検査（§4.5）。公開台帳（§2.4） |
 | v0.3 | 台帳と実リソースの突き合わせ（wrangler の一覧と `cf-publish.json` を比べ、台帳にないもの・期限切れを報告） |
 | v0.4 | 使用量の見張り（読み取り専用トークンで GraphQL Analytics を読み、前日比の急増を通知） |
 | 将来 | `dynamic` のコード検査（アラームの再予約、キューへの自己投入）。Void などのフレームワークは、`dynamic` の検査を通る使い方に限って許可する |

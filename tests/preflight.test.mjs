@@ -20,7 +20,7 @@ test('cf-publish.json がない・壊れている・不正なら止める', () =
 });
 
 test('--manifest で別の場所の宣言を使える', () => {
-  const dir = staticProject();
+  const dir = staticProject({ files: { 'dist/_headers': "/*\n  Content-Security-Policy: default-src 'self'\n" } });
   const other = makeProject({ 'm.json': { name: 'demo', profile: 'game', visibility: 'public' } });
   const r = run(dir, { manifestPath: join(other, 'm.json') });
   assert.equal(r.ok, true);
@@ -43,6 +43,7 @@ test('限定公開は verify-access の実行を案内する', () => {
     staticProject({
       manifest: { visibility: 'limited', access: { hostnames: ['demo.example.com'] } },
       wrangler: { preview_urls: false, workers_dev: false },
+      files: { 'dist/_headers': '/*\n  Cache-Control: no-store\n' },
     }),
   );
   assert.equal(r.ok, true, r.errors.join('\n'));
