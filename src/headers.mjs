@@ -88,7 +88,8 @@ function parseHeaders(source, errors) {
       errors.push(`_headers:${line}: 1 行の上限 2,000 文字を超えています`);
       continue;
     }
-    if (!/^[ \t]/.test(raw)) {
+    // Cloudflare はインデントに関係なく、URL らしい行をヘッダーより先に判定する。
+    if (/^(?:[^\s]+:\/\/|\/)/.test(trimmed) || !/^[ \t]/.test(raw)) {
       if (rules.length === 100) {
         errors.push(`_headers:${line}: ルールの上限 100 件を超えています`);
         break;

@@ -200,7 +200,10 @@ wrangler はプロジェクトの `node_modules/.bin/wrangler` を優先し、�
 
 Cloudflare の [Workers Static Assets: Headers](https://developers.cloudflare.com/workers/static-assets/headers/)
 （2026-11-21 確認）に従い、ビルド済みの `assets.directory` 直下にある `_headers` だけを読む。
-パスまたはポートなしの HTTPS URL の下に、インデントしてヘッダーを書く。非コメント行は 2,000 文字、
+パスまたはポートなしの HTTPS URL の下に、インデントしてヘッダーを書く。
+[Cloudflare のパーサー](https://github.com/cloudflare/workers-sdk/blob/main/packages/workers-shared/utils/configuration/parseHeaders.ts)
+（2026-11-21 確認）と同様に、URL パターンはインデントされていても新しいルールとして扱う。
+非コメント行は 2,000 文字、
 ルールは 100 件まで。読めないファイルや判定できない構文はエラーにする。URL パターンの重複や、
 CSP / Cache-Control 値にマッチした URL の一部を代入する構文はハーネスでは許可しない。
 

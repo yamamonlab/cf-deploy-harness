@@ -48,6 +48,14 @@ test('強制 CSP は緩すぎる、壊れている、削除される場合に止
   assert.equal(preflight("/*\n  Content-Security-Policy: script-src 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='").ok, true);
 });
 
+test('インデントした HTTPS ルールの CSP と no-store は全ホストに適用されない', () => {
+  const headers = `/*\n  X-Content-Type-Options: nosniff\n  https://example.com/*\n${CSP}\n${NO_STORE}`;
+  const result = preflight(headers, { profile: 'game', visibility: 'limited' });
+  assert.equal(result.errors.length, 2);
+  assert.match(result.errors[0], /\/\* に Content-Security-Policy/);
+  assert.match(result.errors[1], /\/\* に Cache-Control: no-store/);
+});
+
 test('限定公開は全パスで no-store を要求し、キャッシュを上書きする設定を止める', () => {
   const options = { visibility: 'limited' };
   for (const headers of [undefined, `/index.html\n${NO_STORE}`, `https://example.com/*\n${NO_STORE}`]) {
