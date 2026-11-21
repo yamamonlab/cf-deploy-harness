@@ -23,22 +23,16 @@ const USAGE = `使い方:
  * @returns {Promise<number>}
  */
 export async function runCli(argv, io) {
+  // `--` 以降を wrangler に渡すのは deploy だけ。他のコマンドでは従来どおりオプションの終端として扱う
   const separator = argv.indexOf('--');
-  const deployArgs = separator < 0 ? [] : argv.slice(separator + 1);
-  const cliArgs = separator < 0 ? argv : argv.slice(0, separator);
+  let deployArgs = [];
   let parsed;
   try {
-    parsed = parseArgs({
-      args: cliArgs,
-      allowPositionals: true,
-      options: {
-        manifest: { type: 'string' },
-        first: { type: 'boolean', default: false },
-        host: { type: 'string', multiple: true },
-        json: { type: 'boolean', default: false },
-        help: { type: 'boolean', short: 'h', default: false },
-      },
-    });
+    parsed = parseCliArgs(separator < 0 ? argv : argv.slice(0, separator));
+    if (separator >= 0) {
+      if (parsed.positionals[0] === 'deploy') deployArgs = argv.slice(separator + 1);
+      else parsed = parseCliArgs(argv);
+    }
   } catch (err) {
     io.stderr.write(`${err.message}\n\n${USAGE}\n`);
     return 2;
@@ -55,8 +49,8 @@ export async function runCli(argv, io) {
   }
   const projectDir = resolve(dirArg);
   const today = io.today ?? localToday();
-  if (command !== 'deploy' && (values.first || deployArgs.length)) {
-    io.stderr.write(`--first と -- 以降の引数は deploy 専用です\n`);
+  if (command !== 'deploy' && values.first) {
+    io.stderr.write(`--first は deploy 専用です\n`);
     return 2;
   }
 
@@ -74,6 +68,20 @@ export async function runCli(argv, io) {
     printReport(io, values.json, command, { ok: false, errors: [`想定外のエラー: ${err.message}`], warnings: [], info: [] });
     return 1;
   }
+}
+
+function parseCliArgs(args) {
+  return parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      manifest: { type: 'string' },
+      first: { type: 'boolean', default: false },
+      host: { type: 'string', multiple: true },
+      json: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
 }
 
 async function dispatch(io, command, projectDir, values, today) {

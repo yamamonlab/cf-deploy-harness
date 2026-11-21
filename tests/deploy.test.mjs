@@ -47,7 +47,7 @@ test('deploy: 検査を迂回する引数と未知の引数は検査前に拒否
 });
 
 test('deploy: 専用でないオプションと環境変数を拒否', async () => {
-  for (const args of [['deploy', '--json'], ['deploy', '--host', 'a.example.com'], ['preflight', '--first'], ['preflight', '--', '--dry-run']]) {
+  for (const args of [['deploy', '--json'], ['deploy', '--host', 'a.example.com'], ['preflight', '--first']]) {
     const s = setup();
     assert.equal(await runCli(args, s.c.io), 2);
     assert.equal(s.calls.length, 0);
