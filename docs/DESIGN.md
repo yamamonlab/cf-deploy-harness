@@ -1,4 +1,4 @@
-# cf-deploy-harness 設計書 (v0.1 draft)
+# cf-deploy-harness 設計書 (v0.2)
 
 作成日: 2026-10-17。Cloudflare の仕様と料金は変わるので、§7 の「未確認」を潰すたびに日付を付けて直す。
 
@@ -171,7 +171,17 @@ cf-deploy-harness/
 本文は読まない（限定公開の中身をログに出さないため）。Access が非ブラウザのリクエストに 302 を返すかは未確認（§7）。
 401 / 403 が返る場合は誤って不合格になるが、すり抜けにはならない。
 
-## 5. デプロイの流れ（想定）
+### 4.4 `cfh deploy`
+
+`cfh deploy [dir] [--manifest <path>] [--first] [-- <wrangler args>]`。
+preflight が不合格なら停止する。limited は前後に verify-access を実行し、public は省略を表示する。
+`--first` は初回の事前検証だけを省略する。事後検証が不合格なら直ちに Worker を停止・削除するよう警告する。
+各ステップを表示し、合格は 0、検査・wrangler の失敗は 1、引数拒否は 2。`--json` / `--host` は使えない。
+wrangler はプロジェクトの `node_modules/.bin/wrangler` を優先し、なければ PATH から実行する。
+`deploy --config <検査済み設定の絶対パス>` をプロジェクトのディレクトリで、shell なし・標準入出力継承で実行する。
+作成・削除などのサブコマンドは実行しない。
+
+## 5. デプロイの流れ
 
 ### 5.1 初回（新しいホスト名）
 
@@ -179,13 +189,10 @@ cf-deploy-harness/
 そのため、初回はデプロイ前に verify-access を実行しても必ず不合格になる。代わりに次の順にする。
 
 ```
-cfh preflight                     # 費用と設定の検査
-  ↓
 Access アプリを先に作る            # カスタムドメインはホスト名を指定して、DNS がなくても先に作れる
   ↓
-wrangler deploy                   # v0.1 ではハーネスが代行しない
-  ↓
-cfh verify-access（直後）          # 不合格なら、その場で Worker を止めるか削除する
+cfh deploy --first                # preflight → 事前検証省略 → wrangler → 事後検証
+                                  # 不合格なら、その場で Worker を止めるか削除する
 ```
 
 workers.dev で限定公開する場合は、Worker ができてから Access を有効にするまでの間、中身が見える。
@@ -194,7 +201,7 @@ workers.dev で限定公開する場合は、Worker ができてから Access �
 ### 5.2 2 回目以降
 
 ```
-cfh preflight → cfh verify-access → wrangler deploy → cfh verify-access
+cfh deploy  # preflight → verify-access → wrangler deploy → verify-access
 ```
 
 デプロイ前の verify-access は、Access の設定が外れていないことを確かめるため。
@@ -207,14 +214,17 @@ preflight が検査するのは、プロジェクトの `wrangler.jsonc` / `wran
   （`--env` は Worker 名が `<name>-<env>` に変わり、その workers.dev が Access の対象から外れる）
 - ダッシュボードからのバインディングやルートの追加
 
-v0.2 の `cfh deploy` で wrangler の呼び出しをハーネスに寄せ、これらの引数を渡せないようにする。
+v0.2 の `cfh deploy` は検査済みファイルを `--config` に固定し、`--` 以降を許可リストで制限する。
+許可するのは `--message <値>`、`--tag <値>`、`--dry-run`（`--x=v` 形式も可）だけ。
+`--config` / `-c`、`--env` / `-e`、`--assets`、`--route` / `--routes` に加え、`--name`、`--script`、位置引数のスクリプトパスも検査の迂回として拒否する。
+`CLOUDFLARE_ENV` が空でない場合も `--env` 相当なので拒否する。未知の引数も拒否し、拒否時は検査も wrangler も実行しない。
 
 ## 6. ロードマップ
 
 | 版 | 内容 |
 |---|---|
 | v0.1 | 本書、`preflight`、`verify-access`、テンプレート |
-| v0.2 | `cfh deploy`（preflight → verify-access → wrangler → verify-access を 1 コマンドに）。ヘッダー検査（CSP、`_headers` のキャッシュ設定）。`docs/ledger.md` |
+| v0.2 | 実装済み: `cfh deploy`（preflight → verify-access → wrangler → verify-access を 1 コマンドに）。別途: ヘッダー検査（CSP、`_headers` のキャッシュ設定）。`docs/ledger.md` |
 | v0.3 | 台帳と実リソースの突き合わせ（wrangler の一覧と `cf-publish.json` を比べ、台帳にないもの・期限切れを報告） |
 | v0.4 | 使用量の見張り（読み取り専用トークンで GraphQL Analytics を読み、前日比の急増を通知） |
 | 将来 | `dynamic` のコード検査（アラームの再予約、キューへの自己投入）。Void などのフレームワークは、`dynamic` の検査を通る使い方に限って許可する |

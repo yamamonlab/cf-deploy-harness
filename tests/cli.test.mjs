@@ -25,7 +25,7 @@ test('preflight --json', async () => {
 });
 
 test('使い方の誤りは 2', async () => {
-  for (const argv of [[], ['deploy'], ['preflight', '.', 'extra'], ['preflight', '--unknown']]) {
+  for (const argv of [[], ['unknown'], ['preflight', '.', 'extra'], ['preflight', '--unknown']]) {
     const c = captureIo();
     assert.equal(await runCli(argv, c.io), 2, argv.join(' '));
   }

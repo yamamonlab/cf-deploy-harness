@@ -5,12 +5,14 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { verifyAccess } from './access.mjs';
+import { runDeploy } from './deploy.mjs';
 import { validateManifest } from './manifest.mjs';
 import { MANIFEST_FILE, runPreflight } from './preflight.mjs';
 
 const USAGE = `使い方:
   cfh preflight [プロジェクトのディレクトリ] [--manifest <path>] [--json]
   cfh verify-access [プロジェクトのディレクトリ] [--manifest <path>] [--host <hostname>]... [--json]
+  cfh deploy [プロジェクトのディレクトリ] [--manifest <path>] [--first] [-- <wrangler args>]
 
 終了コード: 0 = 合格 / 1 = 不合格 / 2 = 使い方の誤り`;
 
@@ -21,13 +23,17 @@ const USAGE = `使い方:
  * @returns {Promise<number>}
  */
 export async function runCli(argv, io) {
+  const separator = argv.indexOf('--');
+  const deployArgs = separator < 0 ? [] : argv.slice(separator + 1);
+  const cliArgs = separator < 0 ? argv : argv.slice(0, separator);
   let parsed;
   try {
     parsed = parseArgs({
-      args: argv,
+      args: cliArgs,
       allowPositionals: true,
       options: {
         manifest: { type: 'string' },
+        first: { type: 'boolean', default: false },
         host: { type: 'string', multiple: true },
         json: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
@@ -49,8 +55,19 @@ export async function runCli(argv, io) {
   }
   const projectDir = resolve(dirArg);
   const today = io.today ?? localToday();
+  if (command !== 'deploy' && (values.first || deployArgs.length)) {
+    io.stderr.write(`--first と -- 以降の引数は deploy 専用です\n`);
+    return 2;
+  }
 
   try {
+    if (command === 'deploy') {
+      if (values.json || values.host) {
+        io.stderr.write('deploy では --json / --host は使えません\n');
+        return 2;
+      }
+      return await runDeploy(projectDir, { ...values, today, args: deployArgs }, io, printReport);
+    }
     return await dispatch(io, command, projectDir, values, today);
   } catch (err) {
     // 想定外の失敗（読めないディレクトリなど）も不合格として扱い、出力の形は保つ
