@@ -88,11 +88,17 @@ function readTable(lines, heading, columns, errors) {
     return [];
   }
   const label = heading.slice(3);
+  while (i < lines.length && !lines[i].startsWith('## ')) {
+    if (lines[i++].trim().startsWith('|')) {
+      errors.push(`${label} の表が空行などで途切れています。行は表に続けて書いてください`);
+      return [];
+    }
+  }
   if (cells(table[0]).join('|') !== columns.join('|')) {
     errors.push(`${label} の列は ${columns.join(' | ')} の順にしてください`);
     return [];
   }
-  if (table.length < 2 || !SEPARATOR_RE.test(table[1])) {
+  if (table.length < 2 || !SEPARATOR_RE.test(table[1]) || cells(table[1]).length !== columns.length) {
     errors.push(`${label} の 2 行目は区切り行（|---|）にしてください`);
     return [];
   }
