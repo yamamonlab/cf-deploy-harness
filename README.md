@@ -4,6 +4,7 @@
 **Cloudflare の無料枠から出さずに**公開・限定公開するためのハーネス。依存パッケージなし（Node 22 以上）。
 
 設計と判断の理由は [docs/DESIGN.md](docs/DESIGN.md)。
+公開中のプロジェクトは [docs/ledger.md](docs/ledger.md) に記録する（形式は [DESIGN.md §2.4](docs/DESIGN.md)、`npm test` が検査）。
 
 ## 使い方
 

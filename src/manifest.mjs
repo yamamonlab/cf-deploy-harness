@@ -98,7 +98,19 @@ export function isValidHostname(host) {
   return typeof host === 'string' && HOSTNAME_RE.test(host);
 }
 
-function isValidDate(value) {
+export function isValidWorkerName(name) {
+  return typeof name === 'string' && NAME_RE.test(name);
+}
+
+export function isProfile(value) {
+  return PROFILES.includes(value);
+}
+
+export function isVisibility(value) {
+  return VISIBILITIES.includes(value);
+}
+
+export function isValidDate(value) {
   if (typeof value !== 'string' || !DATE_RE.test(value)) return false;
   const d = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
