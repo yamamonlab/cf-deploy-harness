@@ -9,6 +9,7 @@ import { captureIo, makeProject, staticProject } from './helpers.mjs';
 const limited = () => staticProject({
   manifest: { visibility: 'limited', access: { hostnames: ['demo.example.com'], probePaths: ['/'] } },
   wrangler: { workers_dev: false, preview_urls: false },
+  files: { 'dist/_headers': '/*\n  Cache-Control: no-store\n' },
 });
 
 function setup({ code = 0, error, responses = [302, 302] } = {}) {
