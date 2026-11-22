@@ -70,6 +70,20 @@ Cookie なしでアクセスし、すべてのパスが `*.cloudflareaccess.com`
 
 終了コード: `0` 合格 / `1` 不合格 / `2` 使い方の誤り。preflight / verify-access は `--json` で機械向けの出力。
 
+### 台帳と実リソースの照合（v0.3）
+
+```bash
+node bin/cfh.mjs reconcile --resources resources.json
+node bin/cfh.mjs reconcile path/to/project --resources resources.json --ledger docs/ledger.md --manifest cf-publish.json --manifest other.json --json
+```
+
+Cloudflare へのアクセスや wrangler の実行はしない。オペレーターが一覧を取得し、
+`["my-site", {"name":"my-app"}]` の JSON 配列に変換する（`name` がないオブジェクトは `id` を使う）。
+Worker 名として有効な名前だけを報告し、その他のフィールドや不正な値は表示しない。
+既定の台帳はカレントディレクトリではなく、このハーネスの `docs/ledger.md`。
+台帳にないリソース・期限切れ・manifest の不一致はエラー、実リソースにない台帳行は警告。
+警告のみなら終了コードは 0。取得コマンドと元の JSON 形式は未確認で、自動変換はしない。
+
 ## 開発
 
 ```bash

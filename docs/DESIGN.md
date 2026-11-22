@@ -129,6 +129,7 @@ cf-deploy-harness/
 │   ├── assets.mjs           … アセット上限の検査
 │   ├── headers.mjs          … 静的アセットの CSP とキャッシュ設定の検査
 │   ├── preflight.mjs        … 上記をまとめて判定
+│   ├── reconcile.mjs        … 台帳とオペレーターが用意した実リソース一覧の照合
 │   └── access.mjs           … 限定公開が閉じているかの検証
 ├── templates/               … 各 profile の cf-publish.json の雛形
 ├── tests/                   … node:test
@@ -230,6 +231,25 @@ CSP / Cache-Control 値にマッチした URL の一部を代入する構文は�
 `_headers` は適用されない。Worker の応答やダッシュボードの Cache Rules は別途確認し、
 限定公開では引き続き `verify-access` を実行する。
 
+### 4.6 `cfh reconcile`（v0.3）
+
+`cfh reconcile [dir] --resources <file> [--ledger <path>] [--manifest <path>]... [--json]`
+で、台帳と実リソースを照合する。wrangler の実行や Cloudflare API 呼び出しは一切しない。
+オペレーターが取得・変換した JSON 配列（Worker 名の文字列、または文字列の `name` を持つ
+オブジェクト。`name` がない場合だけ `id`）を読む。他のフィールドは使わず、不正な項目は
+0 始まりの index だけを報告する。ファイルの中身やホスト名をエラーに含めない。
+
+既定の台帳はモジュールから解決したハーネス自身の `docs/ledger.md`。`--ledger` で置き換えられる。
+形式は `parseLedger` で検証し、不正ならエラーとする（不正な値の再表示はしない）。
+台帳にないリソースと期限切れはエラー、実リソースにない行は削除済みか確認する警告。
+期限当日は有効で、今日より前なら「削除するか延長」と報告する。
+`--manifest` は明示指定したものだけを dir 相対で読み、宣言の形式を検証してから
+name の有無と profile / visibility / expires の一致を調べる。
+manifest の過去の expires は形式検証で重ねてエラーにせず、台帳の期限と不一致の検査に任せる。
+未来の期限は通常どおり 90 日以内である必要がある。
+最後にリソース・台帳行・manifest の件数を出す。終了コードは 0 = エラーなし（警告のみも含む）、
+1 = findings / 読み込み・形式エラー、2 = usage。`--first` / `--host` は使えない。
+
 ## 5. デプロイの流れ
 
 ### 5.1 初回（新しいホスト名）
@@ -279,6 +299,9 @@ v0.2 の `cfh deploy` は検査済みファイルを `--config` に固定し、`
 | 将来 | `dynamic` のコード検査（アラームの再予約、キューへの自己投入）。Void などのフレームワークは、`dynamic` の検査を通る使い方に限って許可する |
 
 ## 7. 未確認事項
+
+Workers / Pages を列挙する正確な wrangler コマンドと JSON 出力形式は未確認。
+オペレーターが dashboard / wrangler の出力を §4.6 の配列に変換する。
 
 | 項目 | 確かめ方 |
 |---|---|

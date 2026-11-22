@@ -8,11 +8,13 @@ import { verifyAccess } from './access.mjs';
 import { runDeploy } from './deploy.mjs';
 import { validateManifest } from './manifest.mjs';
 import { MANIFEST_FILE, runPreflight } from './preflight.mjs';
+import { runReconcile } from './reconcile.mjs';
 
 const USAGE = `使い方:
   cfh preflight [プロジェクトのディレクトリ] [--manifest <path>] [--json]
   cfh verify-access [プロジェクトのディレクトリ] [--manifest <path>] [--host <hostname>]... [--json]
   cfh deploy [プロジェクトのディレクトリ] [--manifest <path>] [--first] [-- <wrangler args>]
+  cfh reconcile [プロジェクトのディレクトリ] --resources <file> [--ledger <path>] [--manifest <path>]... [--json]
 
 終了コード: 0 = 合格 / 1 = 不合格 / 2 = 使い方の誤り`;
 
@@ -48,6 +50,13 @@ export async function runCli(argv, io) {
     return 2;
   }
   const projectDir = resolve(dirArg);
+  if (command !== 'reconcile') {
+    if (values.resources || values.ledger || values.manifest?.length > 1) {
+      io.stderr.write('複数の --manifest / --resources / --ledger は reconcile 専用です\n');
+      return 2;
+    }
+    values.manifest = values.manifest?.[0];
+  }
   const today = io.today ?? localToday();
   if (command !== 'deploy' && values.first) {
     io.stderr.write(`--first は deploy 専用です\n`);
@@ -75,7 +84,9 @@ function parseCliArgs(args) {
     args,
     allowPositionals: true,
     options: {
-      manifest: { type: 'string' },
+      manifest: { type: 'string', multiple: true },
+      resources: { type: 'string' },
+      ledger: { type: 'string' },
       first: { type: 'boolean', default: false },
       host: { type: 'string', multiple: true },
       json: { type: 'boolean', default: false },
@@ -85,6 +96,15 @@ function parseCliArgs(args) {
 }
 
 async function dispatch(io, command, projectDir, values, today) {
+  if (command === 'reconcile') {
+    if (!values.resources || values.host) {
+      io.stderr.write('reconcile は --resources が必須です。--host は使えません\n');
+      return 2;
+    }
+    const result = runReconcile(projectDir, { resourcesPath: values.resources, ledgerPath: values.ledger, manifestPaths: values.manifest, today });
+    printReport(io, values.json, 'reconcile', result);
+    return result.ok ? 0 : 1;
+  }
   if (command === 'preflight') {
     if (values.host) {
       io.stderr.write(`--host は verify-access でだけ使えます\n\n${USAGE}\n`);
