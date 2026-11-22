@@ -50,8 +50,21 @@ Access の 50 人を超えそうになったら、その時点で Zero Trust の
 
 - 請求と契約を変えられる権限（Super Administrator、Billing）を持つのは自分だけにする
 - Cloudflare → Notifications で請求の通知を設定する（止める仕組みではなく、気づくため）
-- 半年に 1 回、Billing → Subscriptions が Workers Free と Teams Free（Zero Trust の無料プラン）だけであることを目視で確かめ、`docs/ledger.md`（v0.2 で作成）に日付を書く
+- 半年に 1 回、Billing → Subscriptions が Workers Free と Teams Free（Zero Trust の無料プラン）だけであることを目視で確かめ、[`docs/ledger.md`](ledger.md) に日付を書く
 - 同じ時に、Zero Trust の利用ユーザー数が 40 人（無料枠 50 人の 80%）を超えていないか確かめる。超えると認証が止まり、限定公開の作品に誰も入れなくなる
+
+### 2.4 公開台帳（`docs/ledger.md`）
+
+公開中のプロジェクトと §2.3 の確認を記録する。v0.3 はこれを実リソースと突き合わせ、台帳にないもの・期限切れを報告する。
+形式は `src/ledger.mjs` が検査し、`npm test` で崩れを止める。見出しと列名は変えない。
+
+| 表（見出し） | 列 | 値 |
+|---|---|---|
+| 公開中のプロジェクト | `name` / `profile` / `visibility` / `expires` / `repository` / `published` | `cf-publish.json` と同じ値。`expires` はなければ `-`（`dynamic` は必須）。`repository` は `owner/repo`、`published` は初回の公開日 |
+| 契約の確認記録 | `checked` / `zeroTrustUsers` | 確認日（古い順）と Zero Trust の利用ユーザー数（0〜50）。最新が 40 人を超えたら警告 |
+
+- 公開・期限の延長をしたら同じ変更で行を足す・直す。Cloudflare から削除したら行を消す（履歴は git に残る）
+- 自由記述の列は作らない。ホスト名、URL、アカウント ID、トークン、Cookie、メールアドレス、限定公開の中身を台帳に入れないため
 
 ## 3. 公開物の分類（プロファイル）
 
