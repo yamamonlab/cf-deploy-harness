@@ -47,7 +47,7 @@ export function runPreflight(projectDir, { manifestPath, today }) {
   if (manifest.visibility === 'limited') {
     info.push('限定公開です。デプロイの前と後に cfh verify-access を実行してください');
   }
-  return done(errors, warnings, info);
+  return { ...done(errors, warnings, info), manifest, configPath: wrangler.path };
 }
 
 function loadManifest(path, today) {

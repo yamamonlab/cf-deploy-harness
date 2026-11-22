@@ -25,7 +25,7 @@ test('preflight --json', async () => {
 });
 
 test('使い方の誤りは 2', async () => {
-  for (const argv of [[], ['deploy'], ['preflight', '.', 'extra'], ['preflight', '--unknown']]) {
+  for (const argv of [[], ['unknown'], ['preflight', '.', 'extra'], ['preflight', '--unknown']]) {
     const c = captureIo();
     assert.equal(await runCli(argv, c.io), 2, argv.join(' '));
   }
@@ -71,4 +71,17 @@ test('verify-access: 不合格の案内を出す', async () => {
   const c = captureIo({ fetchImpl: impl });
   await runCli(['verify-access', makeProject({}), '--host', 'a.example.com'], c.io);
   assert.match(c.out, /不合格: 公開してはいけない状態/);
+});
+
+test('deploy 以外では -- をオプションの終端として扱う', async () => {
+  const ok = captureIo();
+  assert.equal(await runCli(['preflight', '--', staticProject()], ok.io), 0);
+  assert.match(ok.out, /preflight: 合格/);
+
+  const dir = staticProject({ manifest: { visibility: 'limited', access: { hostnames: ['demo.example.com'], probePaths: ['/'] } } });
+  const c = captureIo({ fetchImpl: fakeFetch(accessOk).impl });
+  assert.equal(await runCli(['verify-access', '--', dir], c.io), 0);
+
+  const first = captureIo();
+  assert.equal(await runCli(['preflight', staticProject(), '--first'], first.io), 2);
 });

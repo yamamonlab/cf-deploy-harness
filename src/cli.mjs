@@ -5,12 +5,14 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { verifyAccess } from './access.mjs';
+import { runDeploy } from './deploy.mjs';
 import { validateManifest } from './manifest.mjs';
 import { MANIFEST_FILE, runPreflight } from './preflight.mjs';
 
 const USAGE = `使い方:
   cfh preflight [プロジェクトのディレクトリ] [--manifest <path>] [--json]
   cfh verify-access [プロジェクトのディレクトリ] [--manifest <path>] [--host <hostname>]... [--json]
+  cfh deploy [プロジェクトのディレクトリ] [--manifest <path>] [--first] [-- <wrangler args>]
 
 終了コード: 0 = 合格 / 1 = 不合格 / 2 = 使い方の誤り`;
 
@@ -21,18 +23,16 @@ const USAGE = `使い方:
  * @returns {Promise<number>}
  */
 export async function runCli(argv, io) {
+  // `--` 以降を wrangler に渡すのは deploy だけ。他のコマンドでは従来どおりオプションの終端として扱う
+  const separator = argv.indexOf('--');
+  let deployArgs = [];
   let parsed;
   try {
-    parsed = parseArgs({
-      args: argv,
-      allowPositionals: true,
-      options: {
-        manifest: { type: 'string' },
-        host: { type: 'string', multiple: true },
-        json: { type: 'boolean', default: false },
-        help: { type: 'boolean', short: 'h', default: false },
-      },
-    });
+    parsed = parseCliArgs(separator < 0 ? argv : argv.slice(0, separator));
+    if (separator >= 0) {
+      if (parsed.positionals[0] === 'deploy') deployArgs = argv.slice(separator + 1);
+      else parsed = parseCliArgs(argv);
+    }
   } catch (err) {
     io.stderr.write(`${err.message}\n\n${USAGE}\n`);
     return 2;
@@ -49,14 +49,39 @@ export async function runCli(argv, io) {
   }
   const projectDir = resolve(dirArg);
   const today = io.today ?? localToday();
+  if (command !== 'deploy' && values.first) {
+    io.stderr.write(`--first は deploy 専用です\n`);
+    return 2;
+  }
 
   try {
+    if (command === 'deploy') {
+      if (values.json || values.host) {
+        io.stderr.write('deploy では --json / --host は使えません\n');
+        return 2;
+      }
+      return await runDeploy(projectDir, { ...values, today, args: deployArgs }, io, printReport);
+    }
     return await dispatch(io, command, projectDir, values, today);
   } catch (err) {
     // 想定外の失敗（読めないディレクトリなど）も不合格として扱い、出力の形は保つ
     printReport(io, values.json, command, { ok: false, errors: [`想定外のエラー: ${err.message}`], warnings: [], info: [] });
     return 1;
   }
+}
+
+function parseCliArgs(args) {
+  return parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      manifest: { type: 'string' },
+      first: { type: 'boolean', default: false },
+      host: { type: 'string', multiple: true },
+      json: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
 }
 
 async function dispatch(io, command, projectDir, values, today) {

@@ -31,11 +31,23 @@ node bin/cfh.mjs preflight path/to/project
 - 静的アセットを Workers Free の上限（20,000 ファイル、1 ファイル 25 MiB）と比べる
 - 使用期限切れ、限定公開でのプレビュー URL・`workers.dev` の漏れを止める
 
-プロジェクトの `deploy` スクリプトの先頭に足して使う。ハーネスの場所は環境変数 `CF_DEPLOY_HARNESS_ROOT` で渡す（相対パスを書かない）。
+プロジェクトの `deploy` スクリプトから使う。ハーネスの場所は環境変数 `CF_DEPLOY_HARNESS_ROOT` で渡す（相対パスを書かない）。
 
 ```json
-"deploy": "node \"$CF_DEPLOY_HARNESS_ROOT/bin/cfh.mjs\" preflight . && wrangler deploy"
+"deploy": "node \"$CF_DEPLOY_HARNESS_ROOT/bin/cfh.mjs\" deploy ."
 ```
+
+### デプロイ（v0.2）
+
+```bash
+node bin/cfh.mjs deploy path/to/project
+node bin/cfh.mjs deploy path/to/project --first
+node bin/cfh.mjs deploy path/to/project -- --message demo --tag v1 --dry-run
+```
+
+preflight → 限定公開の事前検証 → wrangler deploy → 事後検証を順番に実行する。
+初回だけ `--first` で事前検証を省略できるが、事後検証は必須。不合格なら Worker を直ちに停止・削除する。
+public では Access 検証を省略する。`--manifest <path>` で宣言を指定できる。deploy に `--json` / `--host` は使えない。
 
 ### 限定公開の検証
 
@@ -47,9 +59,10 @@ node bin/cfh.mjs verify-access --host my-game.example.com
 Cookie なしでアクセスし、すべてのパスが `*.cloudflareaccess.com` へ転送されれば合格。
 中身が返ったら不合格。初回は Access アプリを先に作ってからデプロイし、**直後に**実行する。2 回目以降はデプロイの前と後の両方で実行する（手順は [DESIGN.md §5](docs/DESIGN.md)）。
 
-`wrangler deploy` に `--config` / `--env` / `--route` を付けると検査をすり抜けるので使わない。
+`cfh deploy` は検査済み設定を `--config` に固定する。`--` 以降は `--message` / `--tag` / `--dry-run` だけ許可する（`--x=v` 形式も可）。
+`--config` / `-c`、`--env` / `-e`、`--assets`、`--route` / `--routes`、`--name`、`--script`、スクリプトパスは検査をすり抜けるため拒否する。環境変数 `CLOUDFLARE_ENV` も設定しない。
 
-終了コード: `0` 合格 / `1` 不合格 / `2` 使い方の誤り。`--json` で機械向けの出力。
+終了コード: `0` 合格 / `1` 不合格 / `2` 使い方の誤り。preflight / verify-access は `--json` で機械向けの出力。
 
 ## 開発
 
