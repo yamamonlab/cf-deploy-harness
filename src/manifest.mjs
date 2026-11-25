@@ -1,7 +1,7 @@
 // cf-publish.json の検証。未知のキーは止める（許可リスト方式）。
 
-export const PROFILES = Object.freeze(['static', 'game', 'dynamic']);
-export const VISIBILITIES = Object.freeze(['public', 'limited']);
+const PROFILES = Object.freeze(['static', 'game', 'dynamic']);
+const VISIBILITIES = Object.freeze(['public', 'limited']);
 
 const TOP_KEYS = new Set(['$schema', 'name', 'profile', 'visibility', 'expires', 'access']);
 const ACCESS_KEYS = new Set(['hostnames', 'probePaths']);
@@ -11,7 +11,7 @@ const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const HOSTNAME_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // 期限を遠くに置けば実質無期限になるので、延長は最長 90 日ずつにする
-export const MAX_EXPIRES_DAYS = 90;
+const MAX_EXPIRES_DAYS = 90;
 
 /**
  * @param {unknown} raw cf-publish.json を JSON.parse した値
