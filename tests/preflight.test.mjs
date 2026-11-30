@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -11,6 +12,27 @@ test('静的サイトは合格し、アセットの集計を出す', () => {
   const r = run(staticProject());
   assert.equal(r.ok, true, r.errors.join('\n'));
   assert.match(r.info.join('\n'), /assets: 1 ファイル/);
+});
+
+test('ゲームはルートの _headers をアセット数に含めず、20,000 ファイルまで合格する', (t) => {
+  const dir = staticProject({
+    manifest: { profile: 'game' },
+    files: {
+      'dist/_headers': "/*\n  Content-Security-Policy: default-src 'self'\n",
+      'dist/nested/_headers': 'ordinary asset',
+    },
+  });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (let i = 0; i < 19_998; i += 1) writeFileSync(join(dir, 'dist', `asset-${i}.txt`), '');
+
+  const atLimit = run(dir);
+  assert.equal(atLimit.ok, true, atLimit.errors.join('\n'));
+  assert.match(atLimit.info.join('\n'), /assets: 20000 ファイル/);
+
+  writeFileSync(join(dir, 'dist', 'extra.txt'), '');
+  const overLimit = run(dir);
+  assert.equal(overLimit.ok, false);
+  assert.match(overLimit.errors.join('\n'), /20001 ファイル.*上限 20000/);
 });
 
 test('cf-publish.json がない・壊れている・不正なら止める', () => {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { symlinkSync } from 'node:fs';
+import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -29,6 +29,15 @@ test('ファイル数とサイズを数え、_worker.js とシンボリックリ
 
 test('上限以内なら何も出さない', () => {
   assert.deepEqual(checkAssetLimits(emptyScan), { errors: [], warnings: [] });
+});
+
+test('.assetsignore の否定パターンがある場合は _headers も安全側で数える', (t) => {
+  const dir = makeProject({ '_headers': 'metadata', '.assetsignore': '*.map\n' });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(scanAssets(dir).fileCount, 0);
+
+  writeFileSync(join(dir, '.assetsignore'), '\uFEFF!/_headers\n');
+  assert.equal(scanAssets(dir).fileCount, 1);
 });
 
 test('ファイル数: 80% で警告、上限超えで止める', () => {
