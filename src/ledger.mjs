@@ -1,6 +1,7 @@
 // docs/ledger.md（公開台帳）の読み取りと形式の検査。v0.3 の実リソースとの突き合わせが使う。
 // 列はすべて形式の決まった値だけを受け付ける。自由記述の列を作らないことで、
 // ホスト名・URL・トークン・メールアドレスなどが台帳に紛れ込まないようにする。
+// 表の外も同じ理由で、決まった見出しと説明文と空行だけを許す。
 
 import { isProfile, isValidDate, isValidWorkerName, isVisibility } from './manifest.mjs';
 
@@ -8,6 +9,14 @@ export const PROJECTS_HEADING = '## 公開中のプロジェクト';
 export const CHECKS_HEADING = '## 契約の確認記録';
 const PROJECT_COLUMNS = ['name', 'profile', 'visibility', 'expires', 'repository', 'published'];
 const CHECK_COLUMNS = ['checked', 'zeroTrustUsers'];
+const ALLOWED_PROSE = new Set([
+  '# 公開台帳',
+  PROJECTS_HEADING,
+  CHECKS_HEADING,
+  'Cloudflare に公開しているプロジェクトと、契約の確認の記録。形式と運用は [DESIGN.md §2.4](DESIGN.md)。',
+  'v0.3 で、この台帳と Cloudflare の実リソースを突き合わせる。`npm test` が形式を検査する。',
+  'ホスト名、URL、アカウント ID、API トークン、Access の Cookie、許可した人のメールアドレス、限定公開の中身は書かない。',
+]);
 
 // Access の無料枠は 50 人。80% を超えたら判断する（DESIGN.md §2.3）
 const ZERO_TRUST_FREE_USERS = 50;
@@ -25,8 +34,15 @@ export function parseLedger(text) {
   const errors = [];
   const warnings = [];
 
-  const projectRows = readTable(lines, PROJECTS_HEADING, PROJECT_COLUMNS, errors);
-  const checkRows = readTable(lines, CHECKS_HEADING, CHECK_COLUMNS, errors);
+  const tableLines = new Set();
+  const projectRows = readTable(lines, PROJECTS_HEADING, PROJECT_COLUMNS, errors, tableLines);
+  const checkRows = readTable(lines, CHECKS_HEADING, CHECK_COLUMNS, errors, tableLines);
+  lines.forEach((line, i) => {
+    const trimmed = line.trim();
+    if (tableLines.has(i) || trimmed === '' || ALLOWED_PROSE.has(trimmed)) return;
+    // 書かれた中身は出力しない（秘密が入っているかもしれないため）
+    errors.push(`${i + 1} 行目: 表の外に書けるのは決まった見出しと説明文だけです。自由記述は書かないでください`);
+  });
 
   const projects = [];
   const seen = new Set();
@@ -73,7 +89,7 @@ export function parseLedger(text) {
   return { projects, checks, errors, warnings };
 }
 
-function readTable(lines, heading, columns, errors) {
+function readTable(lines, heading, columns, errors, tableLines) {
   const start = lines.findIndex((line) => line.trim() === heading);
   if (start === -1) {
     errors.push(`見出し "${heading}" がありません`);
@@ -82,17 +98,25 @@ function readTable(lines, heading, columns, errors) {
   let i = start + 1;
   while (i < lines.length && !lines[i].trim().startsWith('|') && !lines[i].startsWith('## ')) i++;
   const table = [];
-  while (i < lines.length && lines[i].trim().startsWith('|')) table.push(lines[i++].trim());
+  while (i < lines.length && lines[i].trim().startsWith('|')) {
+    tableLines.add(i);
+    table.push(lines[i++].trim());
+  }
   if (table.length === 0) {
     errors.push(`"${heading}" の下に表がありません`);
     return [];
   }
   const label = heading.slice(3);
-  while (i < lines.length && !lines[i].startsWith('## ')) {
-    if (lines[i++].trim().startsWith('|')) {
-      errors.push(`${label} の表が空行などで途切れています。行は表に続けて書いてください`);
-      return [];
+  let interrupted = false;
+  for (; i < lines.length && !lines[i].startsWith('## '); i++) {
+    if (lines[i].trim().startsWith('|')) {
+      tableLines.add(i);
+      interrupted = true;
     }
+  }
+  if (interrupted) {
+    errors.push(`${label} の表が空行などで途切れています。行は表に続けて書いてください`);
+    return [];
   }
   if (cells(table[0]).join('|') !== columns.join('|')) {
     errors.push(`${label} の列は ${columns.join(' | ')} の順にしてください`);

@@ -3,7 +3,7 @@
 
 const COMMON_KEYS = ['$schema', 'name', 'compatibility_date', 'compatibility_flags', 'assets', 'workers_dev', 'preview_urls', 'routes'];
 
-export const ALLOWED_KEYS = Object.freeze({
+const ALLOWED_KEYS = Object.freeze({
   static: new Set(COMMON_KEYS),
   game: new Set(COMMON_KEYS),
   dynamic: new Set([...COMMON_KEYS, 'main', 'd1_databases', 'kv_namespaces', 'ai', 'vars', 'observability']),
