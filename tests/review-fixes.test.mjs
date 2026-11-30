@@ -86,12 +86,11 @@ test('preflight に --host を渡したら使い方の誤りにする', async ()
 });
 
 test('想定外の例外も不合格（終了コード 1）にし、--json の形を保つ', async () => {
-  const c = captureIo({ fetchImpl: () => { throw new Error('unused'); } });
-  // verifyAccess は fetch の例外を拾うので、hostnames を壊して例外を起こす
+  const c = captureIo();
   const dir = makeProject({});
-  const io = { ...c.io, fetchImpl: undefined };
-  Object.defineProperty(io, 'fetchImpl', { get() { throw new Error('boom'); } });
-  assert.equal(await runCli(['verify-access', dir, '--host', 'a.example.com', '--json'], io), 1);
+  // verifyAccess が fetch の例外を捕まえる前に、fetchImpl の読み取りを失敗させる。
+  Object.defineProperty(c.io, 'fetchImpl', { get() { throw new Error('boom'); } });
+  assert.equal(await runCli(['verify-access', dir, '--host', 'a.example.com', '--json'], c.io), 1);
   const json = JSON.parse(c.out);
   assert.equal(json.ok, false);
   assert.match(json.errors.join(), /想定外のエラー: boom/);
