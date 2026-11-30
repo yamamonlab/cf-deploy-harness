@@ -20,33 +20,41 @@ export function runReconcile(projectDir, { resourcesPath, ledgerPath = DEFAULT_L
     }
   };
   let projects = [];
+  let ledgerValid = false;
   try {
     const ledger = parseLedger(readFileSync(ledgerPath, 'utf8'));
     ledger.errors.forEach((_, i) => errors.push(`台帳の形式エラー ${i + 1} 件目。台帳を確認してください`));
     warnings.push(...ledger.warnings);
-    if (ledger.errors.length === 0) projects = ledger.projects;
+    if (ledger.errors.length === 0) {
+      projects = ledger.projects;
+      ledgerValid = true;
+    }
   } catch {
     errors.push('台帳を読めません');
   }
   const resources = readJson(resourcesPath, 'resources');
   const names = new Set();
+  let resourcesValid = Array.isArray(resources);
   if (resources !== undefined) {
     if (!Array.isArray(resources)) errors.push('resources は配列で指定してください');
     else resources.forEach((item, i) => {
       const name = typeof item === 'string' ? item
         : item && typeof item === 'object' && !Array.isArray(item)
           ? ('name' in item ? item.name : item.id) : undefined;
-      if (!isValidWorkerName(name)) errors.push(`resources の項目 index ${i} が不正です`);
+      if (!isValidWorkerName(name)) {
+        errors.push(`resources の項目 index ${i} が不正です`);
+        resourcesValid = false;
+      }
       else names.add(name);
     });
   }
   const byName = new Map(projects.map((row) => [row.name, row]));
   for (const name of names) {
-    if (!byName.has(name)) errors.push(`${name}: 台帳にないリソースです`);
+    if (ledgerValid && !byName.has(name)) errors.push(`${name}: 台帳にないリソースです`);
   }
   for (const row of projects) {
     if (row.expires && row.expires < today) errors.push(`${row.name}: 期限切れ、削除するか延長してください (${row.expires})`);
-    if (!names.has(row.name)) warnings.push(`${row.name}: Cloudflare にない。削除済みなら行を消す`);
+    if (resourcesValid && !names.has(row.name)) warnings.push(`${row.name}: Cloudflare にない。削除済みなら行を消す`);
   }
   manifestPaths.forEach((path, i) => {
     const label = `manifest index ${i}`;
@@ -59,6 +67,7 @@ export function runReconcile(projectDir, { resourcesPath, ledgerPath = DEFAULT_L
       return;
     }
     const manifest = validated.manifest;
+    if (!ledgerValid) return;
     const row = byName.get(manifest.name);
     if (!row) {
       errors.push(`${manifest.name}: manifest の name が台帳にないプロジェクトです`);

@@ -67,6 +67,34 @@ test('台帳・ファイル・manifest の形式エラーは安全に報告す�
   }
 });
 
+test('不正・読めない台帳ではリソースと manifest の台帳照合をしない', () => {
+  const f = fixture(['unlisted'], row(), {
+    'bad-ledger.md': 'broken',
+    'manifest.json': { name: 'unknown', profile: 'static', visibility: 'public' },
+    'mismatch.json': { name: 'demo', profile: 'game', visibility: 'public' },
+  });
+  for (const file of ['bad-ledger.md', 'missing-ledger.md']) {
+    const result = f.run({ ledgerPath: join(f.dir, file), manifestPaths: ['manifest.json', 'mismatch.json'] });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.length > 0);
+    assert.ok(result.errors.every((error) => error.startsWith('台帳')));
+    assert.deepEqual(result.warnings, []);
+  }
+});
+
+test('不正・読めないリソースでは不存在の警告を出さず、台帳の期限は検査する', () => {
+  for (const resources of ['broken JSON', {}, ['other', null]]) {
+    const f = fixture(resources, row('demo', '2026-10-16'));
+    for (const extra of [{}, { resourcesPath: join(f.dir, 'missing.json') }]) {
+      const result = f.run(extra);
+      assert.equal(result.ok, false);
+      assert.ok(result.errors.some((error) => error.startsWith('resources')));
+      assert.ok(result.errors.some((error) => error.includes('期限切れ')));
+      assert.deepEqual(result.warnings, []);
+    }
+  }
+});
+
 test('既定の台帳はプロジェクトの docs/ledger.md ではなくハーネスの台帳', () => {
   const f = fixture([], '', { 'docs/ledger.md': 'broken' });
   const result = runReconcile(f.dir, { resourcesPath: f.options.resourcesPath, today: TODAY });
