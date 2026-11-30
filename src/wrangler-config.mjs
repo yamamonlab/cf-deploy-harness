@@ -65,6 +65,7 @@ export function stripJsonc(text) {
     } else if (ch === '/' && text[i + 1] === '*') {
       const close = text.indexOf('*/', i + 2);
       if (close === -1) throw new Error('閉じられていないコメントがあります');
+      out += ' ';
       i = close + 2;
     } else {
       out += ch;

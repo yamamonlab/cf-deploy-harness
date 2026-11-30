@@ -25,6 +25,13 @@ test('jsonc を読む', () => {
   assert.equal(config.name, 'demo');
 });
 
+test('トークンの途中にブロックコメントがある設定は読まない', () => {
+  const dir = makeProject({ 'wrangler.jsonc': '{ "workers_dev": tr/**/ue }' });
+  const { config, errors } = loadWranglerConfig(dir);
+  assert.equal(config, null);
+  assert.match(errors.join(), /wrangler\.jsonc を読めません/);
+});
+
 test('設定がない・複数ある・toml・壊れている・配列のときは止める', () => {
   assert.match(loadWranglerConfig(makeProject({ 'x.txt': '' })).errors.join(), /見つかりません/);
   assert.match(
