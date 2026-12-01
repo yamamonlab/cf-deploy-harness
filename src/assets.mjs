@@ -1,7 +1,7 @@
 // 静的アセットのディレクトリを走査し、Workers Free の上限と比べる。
 // 上限は 2026-10-17 に developers.cloudflare.com/workers/platform/limits で確認した値。
 
-import { lstatSync, readdirSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 export const LIMITS = Object.freeze({
@@ -35,7 +35,7 @@ export function scanAssets(dir) {
         stack.push(full);
       } else if (stat.isFile()) {
         if (entry === '.assetsignore') continue;
-        result.fileCount += 1;
+        if (rel !== '_headers' || mayUploadHeaders(dir)) result.fileCount += 1;
         result.totalBytes += stat.size;
         if (!result.largest || stat.size > result.largest.bytes) result.largest = { path: rel, bytes: stat.size };
         if (stat.size > LIMITS.maxFileBytes) result.oversized.push({ path: rel, bytes: stat.size });
@@ -44,6 +44,29 @@ export function scanAssets(dir) {
     }
   }
   return result;
+}
+
+function mayUploadHeaders(dir) {
+  // Wrangler はルートの _headers を除外するが、.assetsignore の否定パターンで再追加できる。
+  const file = join(dir, '.assetsignore');
+  try {
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (!stat.isFile() || stat.size > LIMITS.maxFileBytes) return true;
+    return readFileSync(file, 'utf8').split(/\r?\n/).some((line) => mayReincludeHeaders(line));
+  } catch {
+    return true;
+  }
+}
+
+function mayReincludeHeaders(line) {
+  const pattern = line.trimEnd().replace(/^\uFEFF/, '');
+  if (!pattern.startsWith('!')) return false;
+  const target = pattern.slice(1);
+  // A root-level, literal filename other than _headers cannot reinclude the
+  // root metadata file. Nested paths, escapes, globs, and casing stay
+  // conservative because Wrangler's matching semantics can differ by host.
+  return !/^[A-Za-z0-9._-]+$/.test(target) || target.toLowerCase() === '_headers';
 }
 
 /**
