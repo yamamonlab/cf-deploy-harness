@@ -31,13 +31,19 @@ test('上限以内なら何も出さない', () => {
   assert.deepEqual(checkAssetLimits(emptyScan), { errors: [], warnings: [] });
 });
 
-test('.assetsignore の否定パターンがある場合は _headers も安全側で数える', (t) => {
+test('.assetsignore は root _headers を再追加しうる否定だけ安全側で数える', (t) => {
   const dir = makeProject({ '_headers': 'metadata', '.assetsignore': '*.map\n' });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.equal(scanAssets(dir).fileCount, 0);
 
-  writeFileSync(join(dir, '.assetsignore'), '\uFEFF!/_headers\n');
-  assert.equal(scanAssets(dir).fileCount, 1);
+  for (const pattern of ['!foo', '!foo.txt']) {
+    writeFileSync(join(dir, '.assetsignore'), `${pattern}\n`);
+    assert.equal(scanAssets(dir).fileCount, 0, pattern);
+  }
+  for (const pattern of ['!/_headers', '!_headers', '!_HEADERS', '!*/_headers', '!nested/_headers', '!foo\\.txt']) {
+    writeFileSync(join(dir, '.assetsignore'), `\uFEFF${pattern}\n`);
+    assert.equal(scanAssets(dir).fileCount, 1, pattern);
+  }
 });
 
 test('ファイル数: 80% で警告、上限超えで止める', () => {

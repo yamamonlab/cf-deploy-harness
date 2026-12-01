@@ -53,10 +53,20 @@ function mayUploadHeaders(dir) {
     const stat = lstatSync(file, { throwIfNoEntry: false });
     if (!stat) return false;
     if (!stat.isFile() || stat.size > LIMITS.maxFileBytes) return true;
-    return /^\uFEFF?!/m.test(readFileSync(file, 'utf8'));
+    return readFileSync(file, 'utf8').split(/\r?\n/).some((line) => mayReincludeHeaders(line));
   } catch {
     return true;
   }
+}
+
+function mayReincludeHeaders(line) {
+  const pattern = line.trim().replace(/^\uFEFF/, '');
+  if (!pattern.startsWith('!')) return false;
+  const target = pattern.slice(1);
+  // A root-level, literal filename other than _headers cannot reinclude the
+  // root metadata file. Nested paths, escapes, globs, and casing stay
+  // conservative because Wrangler's matching semantics can differ by host.
+  return !/^[A-Za-z0-9._-]+$/.test(target) || target.toLowerCase() === '_headers';
 }
 
 /**
