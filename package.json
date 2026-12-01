@@ -13,6 +13,7 @@
   "scripts": {
     "test": "node --test --experimental-test-coverage --test-coverage-branches=80 --test-coverage-functions=80 --test-coverage-lines=80 --test-coverage-include='src/**/*.mjs' tests/*.test.mjs",
     "preflight": "node bin/cfh.mjs preflight",
+    "reconcile": "node bin/cfh.mjs reconcile",
     "deploy": "node bin/cfh.mjs deploy",
     "verify-access": "node bin/cfh.mjs verify-access"
   }
