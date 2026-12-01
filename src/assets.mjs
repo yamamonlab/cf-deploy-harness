@@ -60,7 +60,7 @@ function mayUploadHeaders(dir) {
 }
 
 function mayReincludeHeaders(line) {
-  const pattern = line.trim().replace(/^\uFEFF/, '');
+  const pattern = line.trimEnd().replace(/^\uFEFF/, '');
   if (!pattern.startsWith('!')) return false;
   const target = pattern.slice(1);
   // A root-level, literal filename other than _headers cannot reinclude the

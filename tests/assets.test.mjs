@@ -36,7 +36,7 @@ test('.assetsignore は root _headers を再追加しうる否定だけ安全側
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.equal(scanAssets(dir).fileCount, 0);
 
-  for (const pattern of ['!foo', '!foo.txt']) {
+  for (const pattern of ['!foo', '!foo.txt', ' !_headers', '\t!_headers', '\uFEFF !_headers']) {
     writeFileSync(join(dir, '.assetsignore'), `${pattern}\n`);
     assert.equal(scanAssets(dir).fileCount, 0, pattern);
   }
