@@ -6,7 +6,7 @@ const COMMON_KEYS = ['$schema', 'name', 'compatibility_date', 'compatibility_fla
 const ALLOWED_KEYS = Object.freeze({
   static: new Set(COMMON_KEYS),
   game: new Set(COMMON_KEYS),
-  dynamic: new Set([...COMMON_KEYS, 'main', 'd1_databases', 'kv_namespaces', 'ai', 'vars', 'observability']),
+  dynamic: new Set([...COMMON_KEYS, 'main', 'd1_databases', 'kv_namespaces', 'ai', 'vars', 'observability', 'ratelimits']),
 });
 
 const STATIC_ASSET_KEYS = new Set(['directory', 'not_found_handling', 'html_handling']);
@@ -53,6 +53,10 @@ export function checkWranglerConfig(config, manifest) {
 
   errors.push(...checkAssets(config.assets, manifest.profile));
 
+  if (allowed.has('ratelimits') && config.ratelimits !== undefined) {
+    errors.push(...checkRatelimits(config.ratelimits));
+  }
+
   if (manifest.visibility === 'limited') {
     errors.push(...checkLimited(config, manifest));
   }
@@ -81,6 +85,49 @@ function checkAssets(assets, profile) {
   if (typeof assets.directory !== 'string' || assets.directory.length === 0) {
     errors.push('assets.directory が必要です');
   }
+  return errors;
+}
+
+// Workers Rate Limiting バインディング（DESIGN.md §3.1）。保存も課金メーターもないカウンターなので dynamic で許可する。
+// 形が崩れていると検査をすり抜ける余地が出るため、キーと値も許可リストで確かめる。
+const RATELIMIT_KEYS = new Set(['name', 'namespace_id', 'simple']);
+const RATELIMIT_SIMPLE_KEYS = new Set(['limit', 'period']);
+// 公式ドキュメントで period は 10 か 60 のどちらか（2026-12-08 確認）
+const RATELIMIT_PERIODS = new Set([10, 60]);
+
+function checkRatelimits(ratelimits) {
+  if (!Array.isArray(ratelimits)) return ['ratelimits は配列である必要があります'];
+  const errors = [];
+  ratelimits.forEach((entry, i) => {
+    const at = `ratelimits[${i}]`;
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      errors.push(`${at} はオブジェクトである必要があります`);
+      return;
+    }
+    for (const key of Object.keys(entry)) {
+      if (!RATELIMIT_KEYS.has(key)) errors.push(`${at} の "${key}" は許可していません`);
+    }
+    if (typeof entry.name !== 'string' || entry.name.length === 0) {
+      errors.push(`${at}.name が必要です`);
+    }
+    if (typeof entry.namespace_id !== 'string' || !/^[1-9]\d*$/.test(entry.namespace_id)) {
+      errors.push(`${at}.namespace_id は正の整数を文字列で指定してください`);
+    }
+    const simple = entry.simple;
+    if (simple === null || typeof simple !== 'object' || Array.isArray(simple)) {
+      errors.push(`${at}.simple が必要です`);
+      return;
+    }
+    for (const key of Object.keys(simple)) {
+      if (!RATELIMIT_SIMPLE_KEYS.has(key)) errors.push(`${at}.simple の "${key}" は許可していません`);
+    }
+    if (!Number.isInteger(simple.limit) || simple.limit < 1) {
+      errors.push(`${at}.simple.limit は 1 以上の整数で指定してください`);
+    }
+    if (!RATELIMIT_PERIODS.has(simple.period)) {
+      errors.push(`${at}.simple.period は 10 か 60 で指定してください`);
+    }
+  });
   return errors;
 }
 

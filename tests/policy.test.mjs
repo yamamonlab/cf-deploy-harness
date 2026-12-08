@@ -71,3 +71,35 @@ test('dynamic の observability には注意を出す', () => {
   const r = checkWranglerConfig(config({ main: 'a.ts', observability: { enabled: true } }), manifest({ profile: 'dynamic' }));
   assert.equal(r.warnings.length, 1);
 });
+
+test('dynamic では Rate Limiting バインディングを使える。static / game では止める', () => {
+  const rl = [
+    { name: 'LOGIN_LIMITER', namespace_id: '4101', simple: { limit: 20, period: 60 } },
+    { name: 'API_LIMITER', namespace_id: '4102', simple: { limit: 120, period: 10 } },
+  ];
+  assert.deepEqual(
+    checkWranglerConfig(config({ main: 'a.js', ratelimits: rl }), manifest({ profile: 'dynamic' })).errors,
+    [],
+  );
+  assert.match(
+    checkWranglerConfig(config({ ratelimits: rl }), manifest({ profile: 'static' })).errors.join(),
+    /"ratelimits" は profile static では使えません/,
+  );
+});
+
+test('Rate Limiting バインディングの形が崩れていたら止める', () => {
+  const dyn = manifest({ profile: 'dynamic' });
+  const errs = (ratelimits) => checkWranglerConfig(config({ main: 'a.js', ratelimits }), dyn).errors.join('\n');
+  assert.match(errs({}), /配列である必要/);
+  assert.match(errs([null]), /オブジェクトである必要/);
+  assert.match(errs([{ namespace_id: '1', simple: { limit: 1, period: 60 } }]), /name が必要/);
+  assert.match(errs([{ name: 'A', namespace_id: 1, simple: { limit: 1, period: 60 } }]), /namespace_id/);
+  assert.match(errs([{ name: 'A', namespace_id: '0', simple: { limit: 1, period: 60 } }]), /namespace_id/);
+  assert.match(errs([{ name: 'A', namespace_id: '1' }]), /simple が必要/);
+  assert.match(errs([{ name: 'A', namespace_id: '1', simple: { limit: 0, period: 60 } }]), /limit は 1 以上/);
+  assert.match(errs([{ name: 'A', namespace_id: '1', simple: { limit: 1, period: 30 } }]), /period は 10 か 60/);
+  assert.match(
+    errs([{ name: 'A', namespace_id: '1', simple: { limit: 1, period: 60, burst: 5 }, extra: true }]),
+    /"extra" は許可していません[\s\S]*"burst" は許可していません/,
+  );
+});

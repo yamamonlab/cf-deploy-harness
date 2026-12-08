@@ -77,11 +77,23 @@ Access の 50 人を超えそうになったら、その時点で Zero Trust の
 |---|---|---|---|---|
 | `static` | LP、ドキュメント、ハンズオン資料、ポートフォリオ | なし（静的アセットのみ） | なし | アセット上限、`_worker.js` の混入 |
 | `game` | ブラウザゲーム、ノベルゲーム | なし（静的アセットのみ） | なし | アセット上限（画像・音声が多い）、CSP ヘッダー必須 |
-| `dynamic` | D1 や AI を使う PoC アプリ | あり（`main`） | D1、KV、Workers AI、環境変数、シークレット | 期限（`expires`）必須、禁止バインディング |
+| `dynamic` | D1 や AI を使う PoC アプリ | あり（`main`） | D1、KV、Workers AI、Rate Limiting、環境変数、シークレット | 期限（`expires`）必須、禁止バインディング、`ratelimits` の形 |
 
 - 配信は **Workers の Static Assets** に揃える（Cloudflare の推奨が Pages から移っているため。novel-harness の `DEPLOY_CLOUDFLARE.md` と同じ判断）。既存の Biz-Terrace サイト（Pages）は動かさない
 - 静的アセットへのリクエストは、Workers の無料プランでも**無料・無制限**（Worker のコードを通らない限り）
 - `game` と `static` は検査内容がほぼ同じだが、アセットの上限に当たりやすいのは `game` なので分けておく。ヘッダー検査（v0.2）で差が出る
+
+#### Rate Limiting バインディング（`ratelimits`、2026-12-08 に `dynamic` へ追加）
+
+公開するアプリ自身を総当たりや連打から守るために使う。費用の面で許可してよいと判断した根拠は次のとおり。
+
+- バインディングは保存領域を持たず、`limit` と `period` だけの固定のカウンター。`period` は `10` か `60` のどちらか（[Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)、2026-12-08 確認）
+- Workers の料金ページに Rate Limiting の課金メーターは載っていない。無料プランには超過料金がない（[Pricing](https://developers.cloudflare.com/workers/platform/pricing/)、2026-12-08 確認）
+- `limit()` は Worker の実行の中で呼ばれるので、上限は Worker のリクエスト数（無料プランは 1 日 10 万）に含まれる。超えるとエラー 1027 で止まり、請求にはならない（[Limits](https://developers.cloudflare.com/workers/platform/limits/)、2026-12-08 確認）
+- 2025-09-19 に GA（[changelog](https://developers.cloudflare.com/changelog/2025-09-19-ratelimit-workers-ga/)）。wrangler 4.36.0 以上が必要
+
+preflight は `ratelimits` の各要素のキー（`name`、`namespace_id`、`simple`）と `simple` のキー（`limit`、`period`）も許可リストで確かめ、`period` が 10 / 60 以外なら止める。
+無料プランで使えることを明記した公式の記述は見つけられなかった（§7）。
 
 ### 3.2 visibility
 
@@ -312,6 +324,7 @@ Workers / Pages を列挙する正確な wrangler コマンドと JSON 出力形
 | wrangler の挙動: JSONC の改行の扱い、`.wrangler/deploy/config.json` の優先、アセット内のシンボリックリンクを辿るか、`workers_dev` / `preview_urls` の既定値 | wrangler のソースか、実際のデプロイで確認。v0.1 はいずれも止める側（fail-closed）に倒している |
 | Access が掛かった Worker で、`preview_urls: false` がプレビュー URL を確実に止めるか | デプロイ後にプレビュー URL へリクエストする |
 | R2 の有効化に別途の契約操作が要るか（誤って有効化される経路があるか） | Cloudflare の Billing 画面で確認 |
+| Rate Limiting バインディングが無料プランで使えるか（ドキュメントに plan の記述がない） | 無料プランのアカウントで `wrangler deploy` が通るか確かめる。通らなければ wrangler がエラーで止まるだけで、請求にはならない |
 | Workers AI と D1 の無料枠と、超えた時に止まるか請求されるか | 公式の料金ページで確認し、`dynamic` の許可リストに反映 |
 | 公開中のノベルゲームの配信先（Pages か Workers か、どのアカウントか） | 本人に確認し、v0.3 の台帳に載せる |
 
