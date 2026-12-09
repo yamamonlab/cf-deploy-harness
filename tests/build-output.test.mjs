@@ -289,3 +289,13 @@ test('cf: 検査の途中でビルド出力が変わったら止める', async (
   writeFileSync(join(dir, OUT, 'workers/default/assets/new.html'), 'x');
   assert.notEqual(digestOutput(dir), before);
 });
+
+test('cf: accountId を固定した出力（settings.accountId）は合格し、それ以外の settings は止める', () => {
+  const pinned = cfProject({ root: { producer: { name: 'wrangler', version: '4.171.1' }, settings: { accountId: '0123456789abcdef0123456789abcdef' }, buildContext: { isPreview: false } } });
+  assert.equal(run(pinned).ok, true, run(pinned).errors.join('\n'));
+  const stray = cfProject({ root: { settings: { accountId: 'x', complianceRegion: 'fedramp-high' }, buildContext: { isPreview: false } } });
+  assert.match(run(stray).errors.join(), /settings\.complianceRegion/);
+  for (const settings of [null, [], 'x']) {
+    assert.match(run(cfProject({ root: { settings, buildContext: { isPreview: false } } })).errors.join(), /"settings"（オブジェクトでない）/);
+  }
+});

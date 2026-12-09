@@ -41,8 +41,10 @@ const RENAMED_KEYS = {
 const UNMAPPED = 'cf:';
 
 // Build Output のうち、読み方を確かめたものだけを許す。それ以外のキーやファイルがあれば止める（fail-closed）
-const ROOT_KEYS = new Set(['producer', 'buildContext']);
+const ROOT_KEYS = new Set(['producer', 'buildContext', 'settings']);
 const BUILD_CONTEXT_KEYS = new Set(['isPreview', 'mode']);
+// cloudflare.config.ts の accountId はここに記録される。デプロイ先の選択だけで、課金や公開範囲は変えない
+const SETTINGS_KEYS = new Set(['accountId']);
 const OUTPUT_ENTRIES = new Set(['config.json', 'workers']);
 const WORKER_ENTRIES = new Set(['worker.config.json', 'assets', 'bundle']);
 // cf deploy --prebuilt は --worker がなければ default の Worker を出す
@@ -92,6 +94,7 @@ export function loadBuildOutput(dir) {
   const unknown = [
     ...Object.keys(root.value).filter((key) => !ROOT_KEYS.has(key)).map((key) => `config.json の "${key}"`),
     ...Object.keys(context).filter((key) => !BUILD_CONTEXT_KEYS.has(key)).map((key) => `config.json の "buildContext.${key}"`),
+    ...settingsProblems(root.value.settings),
     ...unknownEntries(outputDir, OUTPUT_ENTRIES).map((name) => join(BUILD_OUTPUT_DIR, name)),
   ];
   if (unknown.length > 0) return fail(`ビルド出力に、読み方を確かめていないものがあります: ${unknown.join(', ')}`);
@@ -254,6 +257,12 @@ function readJsonObject(path) {
   } catch (err) {
     return { error: err.message };
   }
+}
+
+function settingsProblems(settings) {
+  if (settings === undefined) return [];
+  if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) return ['config.json の "settings"（オブジェクトでない）'];
+  return Object.keys(settings).filter((key) => !SETTINGS_KEYS.has(key)).map((key) => `config.json の "settings.${key}"`);
 }
 
 function unknownEntries(dir, allowed) {

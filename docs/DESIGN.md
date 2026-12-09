@@ -278,7 +278,7 @@ cf の設定 `cloudflare.config.ts` は TypeScript で、`mode` による分岐�
   `cloudflare.config.mts` などは cf のプロジェクトとして扱わない。wrangler 設定があればそれを検査し、なければ止まる
 - **止めるもの（出力の形）**: Build Output がない、`cloudflare.config.ts` より古い（設定を直してビルドし直していない）、
   `buildContext.isPreview` が `false` でない（プレビュー用のビルド）。Build Output の公式の仕様が見つからないため、読み方を確かめたものだけを許す（fail-closed）:
-  ルートの `config.json` のキーは `producer` / `buildContext`（その中は `isPreview` / `mode`）、`.cloudflare/output/v1/` の中は `config.json` / `workers/`、
+  ルートの `config.json` のキーは `producer` / `buildContext`（その中は `isPreview` / `mode`）/ `settings`（その中は `accountId`。`cloudflare.config.ts` の `accountId` が記録される）、`.cloudflare/output/v1/` の中は `config.json` / `workers/`、
   `workers/` の中は本物のディレクトリの `default` が 1 つだけ（`cf deploy --prebuilt` は `--worker` がなければ default を出す。シンボリックリンクやファイルも数える）、
   `workers/default/` の中は `worker.config.json` / `assets/` / `bundle/`。それ以外があれば止める（`.DS_Store` も止まるので、消して cf build し直す）。
   `.cloudflare/` から出力の中まで、シンボリックリンクなど普通のファイルでもディレクトリでもないものがあれば止める（`assets/` の中は §4.2 の走査が止める）。
