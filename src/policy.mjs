@@ -13,7 +13,8 @@ const STATIC_ASSET_KEYS = new Set(['directory', 'not_found_handling', 'html_hand
 const DYNAMIC_ASSET_KEYS = new Set([...STATIC_ASSET_KEYS, 'binding', 'run_worker_first']);
 
 // 止める理由を利用者に伝えるための説明。許可リストの判定には使わない。
-const REASONS = {
+const REASONS = Object.freeze({
+  __proto__: null,
   r2_buckets: 'R2 は無料枠を超えると止まらず請求されます',
   queues: 'Queues は自己再投入で暴走した事例があり、v0.1 では止めています',
   durable_objects: 'Durable Objects はアラームの再予約で暴走した事例があり、v0.1 では止めています',
@@ -28,26 +29,27 @@ const REASONS = {
   placement: 'プラン依存の設定です',
   env: '環境ごとの上書きは検査をすり抜けるため v0.1 では止めています',
   main: 'static / game では Worker のコードを置けません。必要なら profile を dynamic にしてください',
-};
+});
 
 /**
  * @param {Record<string, unknown>} config wrangler 設定
  * @param {{ name: string, profile: 'static'|'game'|'dynamic', visibility: 'public'|'limited', access?: { hostnames: string[] } }} manifest
+ * @param {{ label?: string }} [options] エラー文に出す設定の呼び名（cf のビルド出力も wrangler の形に読み替えて検査する）
  * @returns {{ errors: string[], warnings: string[] }}
  */
-export function checkWranglerConfig(config, manifest) {
+export function checkWranglerConfig(config, manifest, { label = 'wrangler 設定' } = {}) {
   const errors = [];
   const warnings = [];
   const allowed = ALLOWED_KEYS[manifest.profile];
 
   if (config.name !== manifest.name) {
-    errors.push(`wrangler の name (${String(config.name)}) と cf-publish.json の name (${manifest.name}) が一致しません`);
+    errors.push(`${label}の name (${String(config.name)}) と cf-publish.json の name (${manifest.name}) が一致しません`);
   }
 
   for (const key of Object.keys(config)) {
     if (!allowed.has(key)) {
-      const reason = REASONS[key] ?? '許可リストにないキーです';
-      errors.push(`wrangler 設定の "${key}" は profile ${manifest.profile} では使えません: ${reason}`);
+      const reason = REASONS[key.replace(/^cf:/, '')] ?? '許可リストにないキーです';
+      errors.push(`${label}の "${key}" は profile ${manifest.profile} では使えません: ${reason}`);
     }
   }
 

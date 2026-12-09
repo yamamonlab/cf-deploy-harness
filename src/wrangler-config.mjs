@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const CANDIDATES = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'];
+export const WRANGLER_CANDIDATES = ['wrangler.jsonc', 'wrangler.json', 'wrangler.toml'];
 const LINE_TERMINATORS = new Set(['\n', '\r', '\u2028', '\u2029']);
 // wrangler はこれがあると、ソースの設定ではなく生成済みの設定（Vite プラグインの出力など）でデプロイする
 const DEPLOY_REDIRECT = join('.wrangler', 'deploy', 'config.json');
@@ -20,7 +20,7 @@ export function loadWranglerConfig(dir) {
       errors: [`${DEPLOY_REDIRECT} があります。wrangler は生成済みの設定でデプロイするため、検査した設定と食い違います（v0.1 は未対応）`],
     };
   }
-  const found = CANDIDATES.filter((name) => existsSync(join(dir, name)));
+  const found = WRANGLER_CANDIDATES.filter((name) => existsSync(join(dir, name)));
   if (found.length === 0) {
     return { path: null, config: null, errors: ['wrangler.jsonc / wrangler.json が見つかりません'] };
   }
