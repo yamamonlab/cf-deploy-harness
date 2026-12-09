@@ -52,3 +52,23 @@ export function captureIo(extra = {}) {
     get err() { return err; },
   };
 }
+
+const OUT = '.cloudflare/output/v1';
+
+/** cf CLI のプロジェクト。cloudflare.config.ts と、cf build 済みの Build Output を置く */
+export function cfProject(overrides = {}) {
+  const files = {
+    'cf-publish.json': { name: 'demo', profile: 'static', visibility: 'public', ...overrides.manifest },
+    'cloudflare.config.ts': 'export default {};\n',
+  };
+  if (!overrides.noBuild) {
+    files[`${OUT}/config.json`] = overrides.root ?? { producer: { name: 'cf', version: '1.0.0' }, buildContext: { isPreview: false } };
+    files[`${OUT}/workers/default/worker.config.json`] = overrides.worker ?? {
+      name: 'demo',
+      compatibilityDate: '2026-12-01',
+      assets: { notFoundHandling: '404-page' },
+    };
+    files[`${OUT}/workers/default/assets/index.html`] = '<!doctype html><title>demo</title>';
+  }
+  return makeProject({ ...files, ...overrides.files });
+}

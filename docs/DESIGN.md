@@ -137,6 +137,7 @@ cf-deploy-harness/
 ├── src/
 │   ├── manifest.mjs         … cf-publish.json の検証
 │   ├── wrangler-config.mjs  … wrangler.jsonc / json の読み込み（toml は未対応として止める）
+│   ├── build-output.mjs     … cf CLI のビルド出力の読み込みと、wrangler 設定の形への読み替え（§4.7）
 │   ├── policy.mjs           … profile ごとの許可リストと禁止事項
 │   ├── assets.mjs           … アセット上限の検査
 │   ├── headers.mjs          … 静的アセットの CSP とキャッシュ設定の検査
@@ -178,7 +179,7 @@ cf-deploy-harness/
 デプロイの直前に実行する。1 つでも ERROR があれば終了コード 1。
 
 1. `cf-publish.json` を検証する（未知のキーも ERROR）
-2. wrangler 設定を読み、`name` の一致を確かめる
+2. wrangler 設定を読み、`name` の一致を確かめる。`cloudflare.config.ts` があるプロジェクトは、wrangler 設定の代わりに cf のビルド出力を読む（§4.7）
 3. トップレベルキーを profile の許可リストと照合する（§3.3）
 4. `limited` のとき:
    - `preview_urls` が `false` であること（バージョンごとのプレビュー URL は別ホスト名になり、Access の保護から漏れるため）
@@ -208,6 +209,9 @@ preflight が不合格なら停止する。limited は前後に verify-access �
 wrangler はプロジェクトの `node_modules/.bin/wrangler` を優先し、なければ PATH から実行する。
 `deploy --config <検査済み設定の絶対パス>` をプロジェクトのディレクトリで、shell なし・標準入出力継承で実行する。
 作成・削除などのサブコマンドは実行しない。
+
+`cloudflare.config.ts` があるプロジェクトでは、`cf build` → preflight → 事前検証 → `cf deploy --prebuilt --no-provision` → 事後検証の 5 段にする（§4.7）。
+cf もプロジェクトの `node_modules/.bin/cf` を優先する。`--` 以降の許可リストは wrangler と同じ。
 
 ### 4.5 静的アセットのヘッダー検査（v0.2）
 
@@ -262,6 +266,57 @@ manifest の過去の expires は形式検証で重ねてエラーにせず、�
 先頭の INFO にリソース・台帳行・manifest の件数を出す。終了コードは 0 = エラーなし（警告のみも含む）、
 1 = findings / 読み込み・形式エラー、2 = usage。`--first` / `--host` は使えない。
 
+### 4.7 cf CLI のプロジェクト（2026-12-09 追加）
+
+Cloudflare CLI（`cf`）1.0 が 2026-12-08 に GA になり、wrangler に代わる既定の CLI になった。
+cf の設定 `cloudflare.config.ts` は TypeScript で、`mode` による分岐などのロジックを持てるため、静的には読まない。
+代わりに `cf build` が書く Build Output（`.cloudflare/output/v1/`）を検査する。
+`cfh deploy` は同じ Build Output を `cf deploy --prebuilt` でアップロードするので、検査したものとデプロイするものが一致する。
+
+- **対象の判定**: プロジェクト直下に `cloudflare.config.ts` があれば cf のプロジェクトとして扱う（cf のドキュメントが挙げる設定ファイル名はこれだけ）。
+  `wrangler.jsonc` などが残っていても読まず、WARN を出す（wrangler deploy で使うと検査していない設定で公開されるため、cf でデプロイできたら消す）。
+  `cloudflare.config.mts` などは cf のプロジェクトとして扱わない。wrangler 設定があればそれを検査し、なければ止まる
+- **止めるもの（出力の形）**: Build Output がない、`cloudflare.config.ts` より古い（設定を直してビルドし直していない）、
+  `buildContext.isPreview` が `false` でない（プレビュー用のビルド）。Build Output の公式の仕様が見つからないため、読み方を確かめたものだけを許す（fail-closed）:
+  ルートの `config.json` のキーは `producer` / `buildContext`（その中は `isPreview` / `mode`）/ `settings`（その中は `accountId`。`cloudflare.config.ts` の `accountId` が記録される）、`.cloudflare/output/v1/` の中は `config.json` / `workers/`、
+  `workers/` の中は本物のディレクトリの `default` が 1 つだけ（`cf deploy --prebuilt` は `--worker` がなければ default を出す。シンボリックリンクやファイルも数える）、
+  `workers/default/` の中は `worker.config.json` / `assets/` / `bundle/`。それ以外があれば止める（`.DS_Store` も止まるので、消して cf build し直す）。
+  `.cloudflare/` から出力の中まで、シンボリックリンクなど普通のファイルでもディレクトリでもないものがあれば止める（`assets/` の中は §4.2 の走査が止める）。
+  リンクを許すと、検査の後にリンク先を差し替えても要約が変わらないため
+- **読み替え**: `workers/default/worker.config.json` を wrangler 設定の形に読み替え、§4.2 と同じ許可リストで検査する
+
+| Build Output | wrangler 設定 |
+|---|---|
+| `compatibilityDate` / `compatibilityFlags` / `workersDev` / `previewUrls` / `observability` | `compatibility_date` / `compatibility_flags` / `workers_dev` / `preview_urls` / `observability` |
+| `assets.notFoundHandling` / `htmlHandling` / `runWorkerFirst` | `assets.not_found_handling` / `html_handling` / `run_worker_first` |
+| `workers/default/assets/` | `assets.directory`（実際にアップロードするファイルを走査する。worker.config.json の値では決めない） |
+| `manifest` または `bundle/`（Worker のコード） | `main`（static / game では止める） |
+| `domains` の文字列 | `routes` の `custom_domain` |
+| `triggers` の `type: "fetch"` の `pattern` / `zone` | `routes` の `pattern` / `zone_name`。それ以外の種類（cron など）は `triggers` として止める |
+| `env` の `type`: `assets` / `text`・`json` / `d1` / `kv` / `ai` / `rate-limit` | `assets.binding` / `vars` / `d1_databases` / `kv_namespaces` / `ai` / `ratelimits`（`namespace` は `namespace_id`） |
+| `env` の `type`: `r2` / `queue` / `durable-object` / `workflow` / `dispatch-namespace` / `hyperdrive` / `vectorize` / `browser` / `worker` / `secret` | 対応する wrangler のキー（`secret` は `secrets`、`worker` は `services`）。どれも許可リストにないので止まる |
+
+  表にないキー（`cache`、`limits`、`placement`、`logpush`、`exports` など）は、`cf:` を付けた名前にして許可リスト外として止める。
+  名前をそのまま残すと、worker.config.json に `preview_urls` や `routes` のような wrangler 名のキーを書くだけで許可リストに入ってしまうため（camelCase の値を snake_case で上書きできる）。
+  `assets` の中の未知のキー（`directory`、`basePath` など）と、fetch トリガーの `pattern` / `zone` 以外のキーも同じ扱い。
+  未知の `type` のバインディングは `<type> バインディング` というキーで止める。`domains` のオブジェクト形式（プレビュー向けの指定など）も、形の崩れたルートとして止める。
+- **`cfh deploy`**: `cf build` を先に実行し、失敗したら止める（失敗したビルドは前回の出力を残すので、続けると古い出力を検査・デプロイする）。
+  preflight の最初に出力の全ファイルのパス・種類・中身の要約（SHA-256）を取り、preflight の最後とアップロードの直前にもう一度計算して、違えば止める（検査中や事前検証の通信を待つ間の書き換えを防ぐ）。
+  アップロードは `cf deploy --prebuilt --no-provision`。`--prebuilt` は Build Output をそのまま出し、`--no-provision` は ID のないバインディングのリソースを作らずに失敗させる。
+  `--` 以降に渡せるのは wrangler と同じ `--message <値>` / `--tag <値>` / `--dry-run`。cf 1.0.0 の `cf deploy --help` で 3 つとも実在し、
+  `--message dist` の `dist` を位置引数（assets-only のデプロイ先）ではなく値として読むことを確かめた（2026-12-09）。
+  この確認は cf 1.0.0 でのもの。プロジェクトの cf を更新したら、この節の確認（出力の構成・対応表・引数の読み方）をやり直す。
+  `--mode`、`--worker`、`--force`、`--secrets-file`、`--dispatch-namespace`、位置引数のディレクトリ（assets-only のデプロイになり、設定を経由しない）は、許可リスト外として拒否される
+- **単体の `cfh preflight` の限界**: 古さの判定は `cloudflare.config.ts` と出力の `config.json` の更新時刻の比較だけで、import 先のファイルやソースの変更は見ない。
+  単体の preflight の合格は「いまある出力」が許可リストに収まることだけを表す。デプロイは、直前に必ずビルドする `cfh deploy` を使う
+- **project 側の準備**: `cf build` はフレームワークのビルドを実行するが、package.json の `build` は実行しない。
+  静的ファイルを独自のスクリプトで作るプロジェクトは、`cfh deploy` の前にそのスクリプトを実行する
+
+確認したこと（2026-12-09、cf 1.0.0 / wrangler 4.171.1）: 上の対応表と出力の構成は、各種バインディングを入れた試作プロジェクト、
+assets-only のプロジェクト（`producer` が cf）、Wrangler バンドラーのプロジェクト（`producer` が wrangler）を `cf build` して得た出力で確かめた。
+`--mode` を付けたビルドは `buildContext.mode` が記録され、mode で Worker 名を変えると `name` の照合で止まる。cf の公式ドキュメントに Build Output の仕様の記載は見つからなかったので、cf の更新で形が変わったら、この表とテストを直す。
+`cf deploy --prebuilt --no-provision --dry-run` が通ることも確かめた。
+
 ## 5. デプロイの流れ
 
 ### 5.1 初回（新しいホスト名）
@@ -289,13 +344,15 @@ cfh deploy  # preflight → verify-access → wrangler deploy → verify-access
 
 ### 5.3 検査の前提（運用で守ること）
 
-preflight が検査するのは、プロジェクトの `wrangler.jsonc` / `wrangler.json` だけ。次の使い方は検査をすり抜けるので、しない。
+preflight が検査するのは、プロジェクトの `wrangler.jsonc` / `wrangler.json`、cf のプロジェクトでは Build Output だけ。次の使い方は検査をすり抜けるので、しない。
 
 - `wrangler deploy --config <別のファイル>` / `--env <名前>` / `--assets` / `--route` での上書き
   （`--env` は Worker 名が `<name>-<env>` に変わり、その workers.dev が Access の対象から外れる）
 - ダッシュボードからのバインディングやルートの追加
+- cf のプロジェクトで、`cfh deploy` を通さずに `cf deploy`（ビルドし直すので、検査していない出力が出る）、`--mode`、`--worker`、`cf previews deploy` を使う
 
 v0.2 の `cfh deploy` は検査済みファイルを `--config` に固定し、`--` 以降を許可リストで制限する。
+cf のプロジェクトでは `--config` の代わりに、検査した Build Output を `--prebuilt` で出し、その間に出力が変わっていないことを要約で確かめる（§4.7）。
 許可するのは `--message <値>`、`--tag <値>`、`--dry-run`（`--x=v` 形式も可）だけ。
 `--config` / `-c`、`--env` / `-e`、`--assets`、`--route` / `--routes` に加え、`--name`、`--script`、位置引数のスクリプトパスも検査の迂回として拒否する。
 `CLOUDFLARE_ENV` が空でない場合も `--env` 相当なので拒否する。未知の引数も拒否し、拒否時は検査も wrangler も実行しない。

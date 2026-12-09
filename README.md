@@ -29,6 +29,7 @@ node bin/cfh.mjs preflight path/to/project
 ```
 
 - wrangler 設定を profile ごとの許可リストと照合する（R2、Queues、Durable Objects などは止める）
+- `cloudflare.config.ts` があるプロジェクト（Cloudflare CLI `cf`）は、`cf build` の出力（`.cloudflare/output/v1/`）を同じ許可リストで検査する（[詳細](docs/DESIGN.md#47-cf-cli-のプロジェクト2026-12-09-追加)）
 - 静的アセットを Workers Free の上限（20,000 ファイル、1 ファイル 25 MiB）と比べる
 - ビルド出力の `_headers` を検査する。`game` は `/*` の強制 CSP、限定公開の静的アセットは `/*` の `Cache-Control: no-store` が必須（[詳細](docs/DESIGN.md#45-静的アセットのヘッダー検査v02)）
 - 使用期限切れ、限定公開でのプレビュー URL・`workers.dev` の漏れを止める
@@ -52,6 +53,8 @@ node bin/cfh.mjs deploy path/to/project -- --message demo --tag v1 --dry-run
 ```
 
 preflight → 限定公開の事前検証 → wrangler deploy → 事後検証を順番に実行する。
+cf のプロジェクトでは、先に `cf build` を実行し、アップロードは検査したビルド出力をそのまま使う `cf deploy --prebuilt --no-provision` にする。
+静的ファイルを独自のスクリプトで作るプロジェクトは、`cfh deploy` の前にそのスクリプトを実行しておく（`cf build` は package.json の `build` を実行しない）。
 初回だけ `--first` で事前検証を省略できるが、事後検証は必須。不合格なら Worker を直ちに停止・削除する。
 public では Access 検証を省略する。`--manifest <path>` で宣言を指定できる。deploy に `--json` / `--host` は使えない。
 
