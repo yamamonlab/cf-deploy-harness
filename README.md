@@ -1,5 +1,7 @@
 # cf-deploy-harness
 
+> **English summary:** A zero-dependency Node.js (22+) guardrailed deployment harness for publishing personal web sites, PoCs, and browser games on **Cloudflare Workers Free** without accidentally exceeding free-tier limits or leaking Cloudflare Access–protected previews. Includes `preflight`, `deploy`, `verify-access`, and `reconcile` checks.
+
 個人開発の公開物（Web サイト、PoC アプリ、ブラウザゲーム、ノベルゲーム）を、
 **Cloudflare の無料枠から出さずに**公開・限定公開するためのハーネス。依存パッケージなし（Node 22 以上）。
 
