@@ -4,7 +4,7 @@
 
 ## Issue での引き継ぎ
 
-進捗と次の作業は、このリポジトリの GitHub Issue に記録する。
+進捗と次の作業は、このリポジトリの GitHub Issue に記録する。対応する PR のマージで完了する Issue は PR 本文の `Closes #N` で閉じ、`Refs` のままマージしたときはマージした担当が直後に main のマージコミット SHA を添えて閉じる。
 
 ## Devin QA の修正依頼
 
